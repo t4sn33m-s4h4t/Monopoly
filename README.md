@@ -1,5 +1,7 @@
 # Monopoly Bangladesh — RichUp-style board game
 
+**Live: https://monopoly-theta-nine.vercel.app/**
+
 A free Monopoly-style board game (inspired by Richup.io) with places from
 all 8 divisions of Bangladesh. Default board: **Dhaka**.
 
