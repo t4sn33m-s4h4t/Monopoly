@@ -460,6 +460,29 @@ export default function Page() {
   const [tradeGiveCash, setTradeGiveCash] = useState(0);
   const [tradeGetCash, setTradeGetCash] = useState(0);
   const [tradeResult, setTradeResult] = useState<string | null>(null);
+  // Richup-style UI state (visual only — game logic untouched)
+  const [chatMessages, setChatMessages] = useState<{ name: string; text: string }[]>([]);
+  const [chatInput, setChatInput] = useState("");
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [diceShow, setDiceShow] = useState<[number, number]>([3, 4]);
+  const [displayPos, setDisplayPos] = useState<Record<number, number>>({});
+  const [glowTiles, setGlowTiles] = useState<Set<number>>(new Set());
+  const [deltas, setDeltas] = useState<Record<number, { amount: number; key: number }>>({});
+  const [copied, setCopied] = useState(false);
+  const prevMoney = useRef<Record<number, number>>({});
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function showToast(text: string) {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ id: Date.now(), text });
+    toastTimer.current = setTimeout(() => setToast(null), 4000);
+  }
+  function sendChat() {
+    const text = chatInput.trim();
+    if (!text) return;
+    setChatMessages((m) => [...m.slice(-49), { name: playerName.trim() || "You", text }]);
+    setChatInput("");
+  }
   const gameRef = useRef<GameState | null>(null);
   gameRef.current = game;
   const botTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -550,7 +573,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 450);
+    }, 600);
   }
 
   function jailRoll() {
@@ -597,7 +620,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 450);
+    }, 600);
   }
 
   function payJailFine() {
@@ -1018,6 +1041,85 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq, game?.turnPhase]);
 
+  // Dice: while rolling, shuffle faces quickly (~80ms); settle on game.dice when done.
+  useEffect(() => {
+    if (!rolling) { if (game) setDiceShow(game.dice); return; }
+    const iv = setInterval(() => {
+      setDiceShow([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
+    }, 80);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rolling]);
+
+  // Tokens: step tile-by-tile (~180ms per tile) toward each player's real position.
+  useEffect(() => {
+    if (!game) return;
+    const targets = game.players.map((p) => ({ id: p.id, pos: p.pos }));
+    const iv = setInterval(() => {
+      setDisplayPos((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const t of targets) {
+          const cur = next[t.id] ?? t.pos;
+          if (cur !== t.pos) {
+            const dist = (t.pos - cur + 40) % 40;
+            next[t.id] = dist > 20 ? t.pos : (cur + 1) % 40;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 180);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.seq]);
+
+  // Money deltas: floating + / - beside the balance for ~2s (no counting digits).
+  useEffect(() => {
+    if (!game) return;
+    const next: Record<number, { amount: number; key: number }> = {};
+    for (const p of game.players) {
+      const prev = prevMoney.current[p.id];
+      if (prev !== undefined && prev !== p.money) {
+        next[p.id] = { amount: p.money - prev, key: Date.now() + p.id };
+      }
+      prevMoney.current[p.id] = p.money;
+    }
+    if (Object.keys(next).length > 0) {
+      setDeltas(next);
+      const t = setTimeout(() => setDeltas({}), 2000);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.seq]);
+
+  // Landed tile: brief lime-green glow when a player lands.
+  useEffect(() => {
+    if (!game || game.winner !== null) return;
+    const cur = game.players[game.turn];
+    if (!cur) return;
+    setGlowTiles(new Set([cur.pos]));
+    const t = setTimeout(() => setGlowTiles(new Set()), 2000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.seq]);
+
+  // Trade glow: all tiles of a group involved in an offered trade flood lime-green.
+  useEffect(() => {
+    if (!game || game.pending?.type !== "tradeOffer") return;
+    const o = game.pending;
+    const ids = [...o.giveTiles, ...o.getTiles];
+    const groups = new Set(ids.map((id) => game.board[id].group).filter((g) => g !== undefined));
+    const glow = new Set<number>();
+    for (const t of game.board) {
+      if (t.kind === "place" && t.group !== undefined && groups.has(t.group)) glow.add(t.id);
+    }
+    setGlowTiles(glow);
+    const t = setTimeout(() => setGlowTiles(new Set()), 2000);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.pending]);
+
   const div: Division = game ? getDivision(game.divisionId) : getDivision(divisionId);
   const current = game ? game.players[game.turn] : null;
   const humanTurn = !!game && !!current && !current.isBot && game.winner === null;
@@ -1025,66 +1127,72 @@ export default function Page() {
   /* ============================== Render: setup ============================== */
   if (!game) {
     return (
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: "24px 16px 48px" }}>
-        <div style={{ textAlign: "center", marginBottom: 24 }}>
-          <div style={{ fontSize: 13, letterSpacing: 4, color: "#f5b942", fontWeight: 700 }}>RICHUP-STYLE BOARD GAME</div>
-          <h1 style={{ fontSize: 42, margin: "8px 0 4px", color: "#ffffff" }}>Monopoly Bangladesh</h1>
-          <p style={{ color: "#aab4d4", margin: 0 }}>Buy places, charge rent, build houses and hotels — bankrupt your rivals and be the last one standing.</p>
-        </div>
+      <div style={{ minHeight: "100vh", background: "#12122b", padding: "24px 16px 48px" }}>
+        <style>{`
+          .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+        `}</style>
+        <div style={{ maxWidth: 960, margin: "0 auto" }}>
+          <div style={{ textAlign: "center", marginBottom: 24 }}>
+            <div style={{ fontSize: 34, fontWeight: 900, color: "#ffffff", letterSpacing: 1 }}>MONOPOLY</div>
+            <div style={{ fontSize: 13, letterSpacing: 6, color: "#2dd4bf", fontWeight: 700, marginTop: 2 }}>BANGLADESH</div>
+            <p style={{ color: "#9aa3c7", margin: "12px 0 0", fontSize: 14 }}>Buy places, charge rent, build houses and hotels — bankrupt your rivals and be the last one standing.</p>
+          </div>
 
-        <h2 style={{ color: "#f5b942", fontSize: 18 }}>1. Choose your division</h2>
-        <p style={{ color: "#aab4d4", marginTop: 0 }}>The whole board rebuilds with that division&apos;s places. Dhaka is selected by default.</p>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
-          {DIVISIONS.map((d) => (
-            <button
-              key={d.id}
-              onClick={() => setDivisionId(d.id)}
-              style={{
-                textAlign: "left", padding: 14, borderRadius: 12,
-                border: divisionId === d.id ? "2px solid #f5b942" : "2px solid #2a3554",
-                background: divisionId === d.id ? "#1d2a4d" : "#141c33",
-                color: "#eef1f8",
-              }}
-            >
-              <div style={{ fontWeight: 700, fontSize: 17 }}>{d.name}{divisionId === d.id ? "  ✓" : ""}</div>
-              <div style={{ color: "#aab4d4", fontSize: 13, marginTop: 4 }}>{d.tagline}</div>
-              <div style={{ color: "#7c88ab", fontSize: 12, marginTop: 6 }}>22 places · 4 transports · 2 utilities</div>
-            </button>
-          ))}
-        </div>
+          <h2 style={{ color: "#ffffff", fontSize: 17, margin: "0 0 6px" }}>1. Choose your division</h2>
+          <p style={{ color: "#9aa3c7", marginTop: 0, fontSize: 13 }}>The whole board rebuilds with that division&apos;s places. Dhaka is selected by default.</p>
+          <div className="setup-grid">
+            {DIVISIONS.map((d) => (
+              <button
+                key={d.id}
+                onClick={() => setDivisionId(d.id)}
+                style={{
+                  textAlign: "left", padding: 14, borderRadius: 10,
+                  border: divisionId === d.id ? "2px solid #7c5cff" : "2px solid #2c2c5e",
+                  background: divisionId === d.id ? "#2a2a55" : "#1e1e42",
+                  color: "#eef1f8",
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 16 }}>{d.name}{divisionId === d.id ? "  ✓" : ""}</div>
+                <div style={{ color: "#9aa3c7", fontSize: 13, marginTop: 4 }}>{d.tagline}</div>
+                <div style={{ color: "#6f78a8", fontSize: 12, marginTop: 6 }}>22 places · 4 transports · 2 utilities</div>
+              </button>
+            ))}
+          </div>
 
-        <h2 style={{ color: "#f5b942", fontSize: 18, marginTop: 28 }}>2. Players</h2>
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "#aab4d4" }}>
-            Your name
-            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #2a3554", background: "#141c33", color: "#fff", fontSize: 15, width: 200 }} />
-          </label>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <span style={{ fontSize: 13, color: "#aab4d4" }}>Total players (you + bots)</span>
-            <div style={{ display: "flex", gap: 8 }}>
-              {[2, 3, 4].map((n) => (
-                <button key={n} onClick={() => setBotCount(n - 1)} style={{ padding: "10px 18px", borderRadius: 8, border: botCount === n - 1 ? "2px solid #f5b942" : "2px solid #2a3554", background: botCount === n - 1 ? "#1d2a4d" : "#141c33", color: "#fff", fontWeight: 700 }}>{n}</button>
-              ))}
+          <h2 style={{ color: "#ffffff", fontSize: 17, margin: "28px 0 10px" }}>2. Players</h2>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "#9aa3c7" }}>
+              Your name
+              <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#1e1e42", color: "#fff", fontSize: 15, width: 200 }} />
+            </label>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <span style={{ fontSize: 13, color: "#9aa3c7" }}>Total players (you + bots)</span>
+              <div style={{ display: "flex", gap: 8 }}>
+                {[2, 3, 4].map((n) => (
+                  <button key={n} onClick={() => setBotCount(n - 1)} style={{ padding: "10px 18px", borderRadius: 8, border: botCount === n - 1 ? "2px solid #7c5cff" : "2px solid #2c2c5e", background: botCount === n - 1 ? "#2a2a55" : "#1e1e42", color: "#fff", fontWeight: 700 }}>{n}</button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
 
-        <button onClick={startGame} style={{ marginTop: 28, width: "100%", padding: 16, fontSize: 18, fontWeight: 800, borderRadius: 12, border: "none", background: "#f5b942", color: "#0b1226" }}>
-          Start Game — {getDivision(divisionId).name} Board
-        </button>
+          <button onClick={startGame} style={{ marginTop: 28, width: "100%", padding: 16, fontSize: 17, fontWeight: 800, borderRadius: 10, border: "none", background: "#7c5cff", color: "#fff" }}>
+            Start Game — {getDivision(divisionId).name} Board
+          </button>
 
-        <div style={{ marginTop: 28, background: "#141c33", border: "1px solid #2a3554", borderRadius: 12, padding: 18 }}>
-          <h3 style={{ margin: "0 0 10px", color: "#f5b942" }}>How to play</h3>
-          <ul style={{ margin: 0, paddingLeft: 20, color: "#c6cfe6", lineHeight: 1.7, fontSize: 14 }}>
-            <li>Everyone starts with ৳1500. Passing START collects ৳200.</li>
-            <li>Roll two dice and move clockwise. Doubles = roll again; 3 doubles in a row sends you to Jail.</li>
-            <li>Land on an unowned place to buy it — or decline and it goes to auction, where bots bid against you.</li>
-            <li>Other players pay you rent when they land on your places. Owning a full colour set doubles the rent.</li>
-            <li>Own a full set to build houses (max 4, evenly), then a hotel. Click any tile to see its deed and build, sell or mortgage.</li>
-            <li>Transport rent: ৳25 / ৳50 / ৳100 / ৳200 depending on how many you own. Utility rent: dice × 4, or × 10 if you own both.</li>
-            <li>Trade places and cash with bots — they only accept fair deals. Jail: pay ৳50, roll doubles, or use a Get Out of Jail Free card.</li>
-            <li>Treasure and Surprise cards can help or hurt. If you cannot pay, sell buildings or mortgage — otherwise you go bankrupt. Last player standing wins.</li>
-          </ul>
+          <div style={{ marginTop: 24, background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 12, padding: 18 }}>
+            <h3 style={{ margin: "0 0 10px", color: "#fff", fontSize: 15 }}>How to play</h3>
+            <ul style={{ margin: 0, paddingLeft: 20, color: "#c6cfe6", lineHeight: 1.7, fontSize: 14 }}>
+              <li>Everyone starts with ৳1500. Passing START collects ৳200.</li>
+              <li>Roll two dice and move clockwise. Doubles = roll again; 3 doubles in a row sends you to Jail.</li>
+              <li>Land on an unowned place to buy it — or decline and it goes to auction, where bots bid against you.</li>
+              <li>Other players pay you rent when they land on your places. Owning a full colour set doubles the rent.</li>
+              <li>Own a full set to build houses (max 4, evenly), then a hotel. Click any tile to see its deed and build, sell or mortgage.</li>
+              <li>Transport rent: ৳25 / ৳50 / ৳100 / ৳200 depending on how many you own. Utility rent: dice × 4, or × 10 if you own both.</li>
+              <li>Trade places and cash with bots — they only accept fair deals. Jail: pay ৳50, roll doubles, or use a Get Out of Jail Free card.</li>
+              <li>Treasure and Surprise cards can help or hurt. If you cannot pay, sell buildings or mortgage — otherwise you go bankrupt. Last player standing wins.</li>
+            </ul>
+            <p style={{ color: "#6f78a8", fontSize: 12, margin: "14px 0 0" }}>In the game the centre shows the dice and who is playing, with the Trades panel and your My properties list on the right and the chat on the left.</p>
+          </div>
         </div>
       </div>
     );
@@ -1094,153 +1202,315 @@ export default function Page() {
   const pending = game.pending;
   const selTile = selectedTile !== null ? game.board[selectedTile] : null;
   const selState = selectedTile !== null ? game.tiles[selectedTile] : null;
+  const myProps = game.board.filter((t) => game.tiles[t.id].owner === 0);
+  const discColor: Record<string, string> = {
+    dhaka: "#1fb25a", chattogram: "#2563eb", khulna: "#0d9488", rajshahi: "#dc2626",
+    barishal: "#0891b2", sylhet: "#16a34a", rangpur: "#7c3aed", mymensingh: "#ea580c",
+  };
+  const liveUrl = "https://monopoly-theta-nine.vercel.app";
+
+  function discPos(tileId: number): React.CSSProperties {
+    const pos = boardPos(tileId);
+    if (pos.row === 11) return { top: -8, left: "50%", marginLeft: -8 };
+    if (pos.row === 1) return { bottom: -8, left: "50%", marginLeft: -8 };
+    if (pos.col === 1) return { right: -8, top: "50%", marginTop: -8 };
+    return { left: -8, top: "50%", marginTop: -8 };
+  }
 
   return (
-    <div style={{ maxWidth: 1180, margin: "0 auto", padding: "12px 12px 40px" }}>
+    <div style={{ minHeight: "100vh", background: "#12122b", padding: "10px 12px 24px" }}>
       <style>{`
-        .layout { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-        .boardWrap { flex: 1 1 640px; min-width: 320px; }
-        .side { flex: 1 1 300px; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
-        .board { display: grid; grid-template-columns: repeat(11, 1fr); grid-template-rows: repeat(11, 1fr); aspect-ratio: 1 / 1; width: 100%; background: #101a3a; border: 4px solid #f5b942; border-radius: 8px; overflow: hidden; }
-        .tile { background: #f7f3e8; color: #1a1a1a; border: 1px solid #c9c2a8; display: flex; flex-direction: column; overflow: hidden; cursor: pointer; position: relative; padding: 0; }
-        .tile:hover { outline: 2px solid #f5b942; z-index: 2; }
-        .tileName { font-size: clamp(6px, 1.05vw, 11px); line-height: 1.15; font-weight: 600; padding: 2px; text-align: center; overflow: hidden; }
-        .tilePrice { font-size: clamp(6px, 0.95vw, 10px); text-align: center; color: #555; }
-        @media (max-width: 700px) { .tileName { font-size: 7px; } .tilePrice { font-size: 7px; } }
+        .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1360px; margin: 0 auto; }
+        .rich-left { width: 248px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 1; }
+        .rich-centre { flex: 1 1 auto; min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; }
+        .rich-right { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
+        .board { display: grid; grid-template-columns: repeat(11, 1fr); grid-template-rows: repeat(11, 1fr); aspect-ratio: 1 / 1; width: 100%; max-width: 720px; background: #0a0a18; }
+        .tile { background: #eceaf6; color: #1a1a2e; border: 1px solid #12122b; display: flex; flex-direction: column; overflow: visible; cursor: pointer; position: relative; padding: 0; z-index: 1; }
+        .tile:hover { outline: 2px solid #a8ff3e; z-index: 3; }
+        .tileName { font-size: clamp(6px, 0.95vw, 10.5px); line-height: 1.1; font-weight: 600; padding: 2px 2px 0; text-align: center; overflow: hidden; }
+        .tilePrice { font-size: clamp(6px, 0.85vw, 9.5px); text-align: center; color: #55556e; }
+        @media (max-width: 900px) {
+          .rich-layout { flex-direction: column; }
+          .rich-centre { order: 1; width: 100%; }
+          .rich-right { order: 2; width: 100%; }
+          .rich-left { order: 3; width: 100%; }
+          .tileName { font-size: 7px; }
+          .tilePrice { font-size: 6.5px; }
+        }
       `}</style>
 
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-        <div>
-          <div style={{ fontSize: 20, fontWeight: 800 }}>Monopoly Bangladesh — <span style={{ color: "#f5b942" }}>{div.name}</span></div>
-          <div style={{ fontSize: 12, color: "#aab4d4" }}>{div.tagline} · Division can only be changed from a new game.</div>
+      <div className="rich-layout">
+        {/* LEFT SIDEBAR */}
+        <div className="rich-left">
+          <div style={{ padding: "6px 4px 0" }}>
+            <div style={{ fontSize: 28, fontWeight: 900, color: "#ffffff", letterSpacing: 0.5, lineHeight: 1 }}>MONOPOLY</div>
+            <div style={{ fontSize: 11, letterSpacing: 4, color: "#2dd4bf", fontWeight: 700, marginTop: 3 }}>BANGLADESH</div>
+          </div>
+          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Share this game</div>
+            <div style={{ display: "flex", gap: 6 }}>
+              <input readOnly value={liveUrl} style={{ flex: 1, minWidth: 0, padding: "8px 9px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#12122b", color: "#9aa3c7", fontSize: 11 }} />
+              <button
+                onClick={() => {
+                  if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(liveUrl).catch(() => undefined);
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 2000);
+                }}
+                style={{ padding: "8px 12px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}
+              >{copied ? "Copied!" : "Copy"}</button>
+            </div>
+          </div>
+          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", minHeight: 260 }}>
+            <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Chat</div>
+            <div style={{ flex: 1, overflowY: "auto", maxHeight: 300, fontSize: 13, lineHeight: 1.5 }}>
+              {chatMessages.length === 0 ? (
+                <div style={{ color: "#6f78a8", fontSize: 12 }}>No messages yet</div>
+              ) : (
+                chatMessages.map((m, i) => (
+                  <div key={i} style={{ marginBottom: 6, wordBreak: "break-word" }}>
+                    <b style={{ color: "#a8ff3e" }}>{m.name}: </b><span style={{ color: "#d5d9ef" }}>{m.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+              <input
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
+                placeholder="Say something…"
+                style={{ flex: 1, minWidth: 0, padding: "9px 10px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#12122b", color: "#fff", fontSize: 13 }}
+              />
+              <button onClick={sendChat} style={{ padding: "9px 12px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Send</button>
+            </div>
+          </div>
+          <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ padding: "9px 14px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#1e1e42", color: "#9aa3c7", fontWeight: 700, fontSize: 12 }}>New Game / Change Division</button>
         </div>
-        <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ padding: "9px 16px", borderRadius: 8, border: "1px solid #2a3554", background: "#141c33", color: "#fff", fontWeight: 700 }}>New Game / Change Division</button>
-      </div>
 
-      <div className="layout">
-        <div className="boardWrap">
+        {/* CENTRE: BOARD */}
+        <div className="rich-centre">
           <div className="board">
             {game.board.map((tile) => {
               const pos = boardPos(tile.id);
               const st = game.tiles[tile.id];
               const owner = st.owner !== null ? game.players[st.owner] : null;
               const group = tile.group !== undefined ? GROUPS[tile.group] : null;
-              const tokens = game.players.filter((p) => p.pos === tile.id && !p.bankrupt);
+              const tokens = game.players.filter((p) => (displayPos[p.id] ?? p.pos) === tile.id && !p.bankrupt);
+              const isGlow = glowTiles.has(tile.id);
+              const isCorner = tile.kind === "go" || tile.kind === "jail" || tile.kind === "vacation" || tile.kind === "gotojail";
               return (
                 <div
                   key={tile.id}
-                  className="tile"
+                  className={`tile${isGlow ? " tile-glow" : ""}`}
                   onClick={() => setSelectedTile(tile.id)}
-                  style={{ gridRow: pos.row, gridColumn: pos.col, opacity: st.mortgaged ? 0.55 : 1 }}
+                  style={{
+                    gridRow: pos.row, gridColumn: pos.col,
+                    opacity: st.mortgaged ? 0.55 : 1,
+                    background: tile.kind === "surprise" ? "#23234d" : tile.kind === "treasure" ? "#f5b942" : tile.kind === "tax" ? "#9aa3c7" : "#eceaf6",
+                    color: tile.kind === "surprise" ? "#fff" : "#1a1a2e",
+                  }}
                   title={tile.name}
                 >
-                  {tile.kind === "place" && group && <div style={{ height: 9, background: group.color, flexShrink: 0 }} />}
-                  {tile.kind === "transport" && <div style={{ height: 9, background: "#1a1a1a", flexShrink: 0 }} />}
-                  {tile.kind === "utility" && <div style={{ height: 9, background: "#8a8a8a", flexShrink: 0 }} />}
-                  {tile.kind === "treasure" && <div style={{ height: 9, background: "#f5b942", flexShrink: 0 }} />}
-                  {tile.kind === "surprise" && <div style={{ height: 9, background: "#7b5cff", flexShrink: 0 }} />}
-                  <div className="tileName">{tile.name}</div>
-                  {tile.price !== undefined && <div className="tilePrice">{fmt(tile.price)}</div>}
-                  {tile.sub && tile.kind !== "place" && <div className="tilePrice">{tile.sub}</div>}
-                  {st.houses > 0 && (
-                    <div style={{ display: "flex", gap: 1, justifyContent: "center", padding: "1px 2px" }}>
-                      {st.houses === 5
-                        ? <div style={{ width: 14, height: 7, background: "#d00000", borderRadius: 1 }} />
-                        : Array.from({ length: st.houses }).map((_, i) => <div key={i} style={{ width: 7, height: 7, background: "#1fb25a", borderRadius: 1 }} />)}
+                  {tile.kind === "place" && group && (
+                    <div style={{ minHeight: 8, background: group.color, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 1, padding: "0 1px" }}>
+                      {st.houses > 0 && (
+                        <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+                          {st.houses === 5 ? (
+                            <><HotelGlyph size={9} /><span style={{ color: "#fff", fontSize: 7, fontWeight: 800 }}>HOTEL</span></>
+                          ) : (
+                            <>{Array.from({ length: st.houses }).map((_, i) => <HouseGlyph key={i} size={8} />)}<span style={{ color: "#fff", fontSize: 7, fontWeight: 800 }}>×{st.houses}</span></>
+                          )}
+                        </span>
+                      )}
                     </div>
                   )}
+                  {tile.kind === "transport" && <div style={{ minHeight: 8, background: "#fef200", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><PlaneGlyph size={9} /></div>}
+                  {tile.kind === "utility" && <div style={{ minHeight: 8, background: "#2563eb", flexShrink: 0 }} />}
+                  {tile.kind === "go" && <div style={{ padding: "3px 2px 0", textAlign: "center", color: "#a8ff3e", fontWeight: 900, fontSize: "clamp(8px,1.1vw,12px)" }}>START &gt;&gt;</div>}
+                  {tile.kind === "jail" && (
+                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
+                      <JailBars size={16} />
+                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>In Prison</div>
+                    </div>
+                  )}
+                  {tile.kind === "vacation" && (
+                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
+                      <PalmGlyph size={16} />
+                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>Vacation</div>
+                    </div>
+                  )}
+                  {tile.kind === "gotojail" && (
+                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
+                      <SkullGlyph size={16} />
+                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>Go to prison</div>
+                    </div>
+                  )}
+                  {tile.kind === "treasure" && (
+                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
+                      <ChestGlyph size={16} />
+                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700 }}>Treasure</div>
+                    </div>
+                  )}
+                  {tile.kind === "surprise" && (
+                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
+                      <div style={{ color: "#ff5fa2", fontWeight: 900, fontSize: "clamp(12px,1.6vw,18px)", lineHeight: 1 }}>?</div>
+                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700 }}>Surprise</div>
+                    </div>
+                  )}
+                  {!isCorner && tile.kind !== "treasure" && tile.kind !== "surprise" && <div className="tileName">{tile.name}</div>}
+                  {tile.price !== undefined && <div className="tilePrice">{fmt(tile.price)}</div>}
+                  {tile.kind === "tax" && <div className="tilePrice">{tile.sub}</div>}
+                  {tile.kind === "vacation" && <div className="tilePrice">$100 on hold</div>}
                   {st.mortgaged && <div style={{ fontSize: 7, textAlign: "center", color: "#b00", fontWeight: 800 }}>MORTGAGED</div>}
-                  <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", gap: 2, paddingBottom: 2, flexWrap: "wrap" }}>
-                    {tokens.map((p) => (
-                      <div key={p.id} style={{ width: 13, height: 13, borderRadius: "50%", background: p.color, color: "#fff", fontSize: 8, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid #fff" }}>{p.name[0]}</div>
-                    ))}
+                  <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", gap: 1, paddingBottom: 2, flexWrap: "wrap", minHeight: 14 }}>
+                    {tokens.map((p) => <FaceToken key={p.id} color={p.color} size={14} name={p.name} />)}
                   </div>
                   {owner && <div style={{ height: 4, background: owner.color, flexShrink: 0 }} />}
+                  {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
+                    <div style={{ position: "absolute", width: 17, height: 17, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: "2px solid #fff", color: "#fff", fontSize: 9, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.4)", zIndex: 4, ...discPos(tile.id) }}>{div.name[0]}</div>
+                  )}
                 </div>
               );
             })}
 
-            {/* Centre */}
-            <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#101a3a", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 8, padding: 12, textAlign: "center" }}>
-              <div style={{ fontSize: 11, letterSpacing: 3, color: "#f5b942", fontWeight: 700 }}>MONOPOLY BANGLADESH</div>
-              <div style={{ fontSize: 26, fontWeight: 800 }}>{div.name} Division</div>
-              {game.winner === null && current && (
-                <div style={{ fontSize: 14, color: "#c6cfe6" }}>
-                  Turn: <b style={{ color: current.color }}>{current.name}</b>
-                  {current.inJail ? " (in Jail)" : ""} · {fmt(current.money)}
-                  {game.doubles > 0 ? ` · Doubles x${game.doubles}` : ""}
-                </div>
-              )}
-              <div style={{ display: "flex", gap: 10 }}>
-                <div style={{ width: 44, height: 44, borderRadius: 8, background: "#fff", color: "#0b1226", fontSize: 22, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{rolling ? "…" : game.dice[0]}</div>
-                <div style={{ width: 44, height: 44, borderRadius: 8, background: "#fff", color: "#0b1226", fontSize: 22, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center" }}>{rolling ? "…" : game.dice[1]}</div>
+            {/* CENTRE */}
+            <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0a0a18", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 6, padding: "14px 10px", textAlign: "center", overflow: "hidden" }}>
+              <div style={{ display: "flex", gap: 18, marginTop: 6 }}>
+                <Die value={diceShow[0]} rolling={rolling} variant={1} />
+                <Die value={diceShow[1]} rolling={rolling} variant={2} />
               </div>
-              {humanTurn && game.turnPhase === "needRoll" && (
-                <button onClick={doRoll} disabled={rolling} style={{ padding: "12px 28px", fontSize: 16, fontWeight: 800, borderRadius: 10, border: "none", background: "#f5b942", color: "#0b1226" }}>Roll Dice</button>
+              {game.winner === null && current && current.isBot && (
+                <div style={{ fontSize: 13, color: "#e6e9f5", marginTop: 4 }}>{current.name} is playing…</div>
               )}
-              {humanTurn && game.turnPhase === "done" && (
-                <button onClick={endTurn} style={{ padding: "12px 28px", fontSize: 16, fontWeight: 800, borderRadius: 10, border: "none", background: "#f5b942", color: "#0b1226" }}>End Turn</button>
+              {game.winner === null && current && !current.isBot && game.turnPhase === "needRoll" && (
+                <button onClick={doRoll} disabled={rolling} style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 8, padding: "10px 22px", fontSize: 14, fontWeight: 700, borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff" }}>
+                  <MiniDie /> Roll the dice
+                </button>
               )}
-              {humanTurn && game.turnPhase === "jailAction" && current?.inJail && (
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                  <button onClick={payJailFine} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#f5b942", color: "#0b1226", fontWeight: 700 }}>Pay ৳50 Fine</button>
-                  <button onClick={jailRoll} disabled={rolling} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#fff", color: "#0b1226", fontWeight: 700 }}>Roll for Doubles</button>
-                  {current.jailCards > 0 && <button onClick={useJailCard} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#2a9d8f", color: "#fff", fontWeight: 700 }}>Use Jail Card ({current.jailCards})</button>}
+              {game.winner === null && current && !current.isBot && game.turnPhase === "done" && (
+                <button onClick={endTurn} style={{ marginTop: 4, padding: "10px 22px", fontSize: 14, fontWeight: 700, borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff" }}>End Turn</button>
+              )}
+              {game.winner === null && current && !current.isBot && game.turnPhase === "jailAction" && current.inJail && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", marginTop: 4 }}>
+                  <button onClick={payJailFine} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Pay ৳50 Fine</button>
+                  <button onClick={jailRoll} disabled={rolling} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#2c2c5e", color: "#fff", fontWeight: 700, fontSize: 12 }}>Roll for Doubles</button>
+                  {current.jailCards > 0 && <button onClick={useJailCard} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#2dd4bf", color: "#0a0a18", fontWeight: 700, fontSize: 12 }}>Use Jail Card ({current.jailCards})</button>}
                 </div>
               )}
-              {humanTurn && (game.turnPhase === "needRoll" || game.turnPhase === "done") && (
-                <button onClick={() => { setTradeTo(game.players.find((p) => p.isBot && !p.bankrupt)?.id ?? 1); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "8px 16px", borderRadius: 8, border: "1px solid #f5b942", background: "transparent", color: "#f5b942", fontWeight: 700 }}>Trade with a Bot</button>
+              {game.winner === null && current && !current.isBot && game.turnPhase === "await" && (
+                <div style={{ fontSize: 12, color: "#9aa3c7", marginTop: 4 }}>Resolve the card on screen to continue.</div>
               )}
-              {game.winner === null && current?.isBot && <div style={{ fontSize: 13, color: "#aab4d4" }}>{current.name} is thinking…</div>}
-              {game.turnPhase === "await" && <div style={{ fontSize: 13, color: "#aab4d4" }}>Resolve the card on screen to continue.</div>}
-              <div style={{ fontSize: 11, color: "#7c88ab" }}>Click any tile to see its deed · Build, sell &amp; mortgage from the deed</div>
+              <div style={{ marginTop: 6, width: "100%", maxWidth: 420 }}>
+                {game.log.slice(0, 6).map((l, i) => (
+                  <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 12, lineHeight: 1.55, color: "#e6e9f5", opacity: [1, 0.8, 0.6, 0.45, 0.3, 0.2][i] ?? 0.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l}</div>
+                ))}
+              </div>
             </div>
           </div>
+          <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{div.name} Division · {div.tagline} · Click any tile to see its deed</div>
         </div>
 
-        <div className="side">
-          {game.players.map((p) => {
-            const owned = game.board.filter((t) => game.tiles[t.id].owner === p.id).length;
-            const houses = game.board.reduce((s, t) => s + (game.tiles[t.id].owner === p.id ? game.tiles[t.id].houses : 0), 0);
-            return (
-              <div key={p.id} style={{ background: "#141c33", border: game.turn === p.id && game.winner === null ? `2px solid ${p.color}` : "1px solid #2a3554", borderRadius: 12, padding: 12, opacity: p.bankrupt ? 0.5 : 1 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <b style={{ color: p.color, fontSize: 16 }}>{p.name}{p.isBot ? " (Bot)" : " (You)"}{game.turn === p.id && game.winner === null ? " — turn" : ""}</b>
-                  <span style={{ fontWeight: 800 }}>{fmt(p.money)}</span>
+        {/* RIGHT SIDEBAR */}
+        <div className="rich-right">
+          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
+            {game.players.map((p) => {
+              const isCurrent = game.turn === p.id && game.winner === null;
+              const d = deltas[p.id];
+              return (
+                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 2px", opacity: p.bankrupt ? 0.75 : 1, position: "relative" }}>
+                  <div style={{ position: "relative", flexShrink: 0 }}>
+                    <FaceToken color={p.color} size={30} name={p.name} />
+                    {isCurrent && <span style={{ position: "absolute", top: -9, right: -4 }}><CrownGlyph size={14} /></span>}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}{p.isBot ? "" : " (You)"}{p.bankrupt ? " — bankrupt" : ""}</div>
+                    <div style={{ fontSize: 11, color: "#6f78a8" }}>{p.inJail ? "In Jail · " : ""}On: {game.board[p.pos]?.name}</div>
+                  </div>
+                  <div style={{ position: "relative", textAlign: "right" }}>
+                    <span style={{ fontWeight: 800, fontSize: 14, color: p.money < 0 ? "#ff5f5f" : p.bankrupt ? "#6f78a8" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
+                    {d && (
+                      <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, top: 18, fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#ff5f5f", whiteSpace: "nowrap" }}>
+                        {d.amount >= 0 ? `+${d.amount}` : `${d.amount}`}
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div style={{ fontSize: 12, color: "#aab4d4", marginTop: 4 }}>
-                  {owned} properties · {houses} buildings · On: {game.board[p.pos]?.name}
-                  {p.inJail ? " · IN JAIL" : ""}{p.jailCards > 0 ? ` · Jail cards: ${p.jailCards}` : ""}{p.bankrupt ? " · BANKRUPT" : ""}
-                </div>
-              </div>
-            );
-          })}
-          <div style={{ background: "#141c33", border: "1px solid #2a3554", borderRadius: 12, padding: 12 }}>
-            <b style={{ color: "#f5b942" }}>Game Log</b>
-            <div style={{ maxHeight: 240, overflowY: "auto", marginTop: 8, fontSize: 13, lineHeight: 1.6, color: "#c6cfe6" }}>
-              {game.log.map((l, i) => <div key={i}>• {l}</div>)}
+              );
+            })}
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, padding: "8px 10px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#23234d", color: "#9aa3c7", fontWeight: 700, fontSize: 12 }}>Votekick</button>
+              <button
+                onClick={() => {
+                  if (pending?.type === "pay") declareBankruptFromPay();
+                  else showToast("You can only go bankrupt when you cannot pay a debt.");
+                }}
+                style={{ flex: 1, padding: "8px 10px", borderRadius: 7, border: "none", background: "#ff7a1a", color: "#fff", fontWeight: 700, fontSize: 12 }}
+              >Bankrupt</button>
             </div>
+          </div>
+
+          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>Trades</span>
+              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 16px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Create</button>
+            </div>
+            {pending?.type === "tradeOffer" ? (
+              <div style={{ fontSize: 12, color: "#c6cfe6", marginTop: 8 }}>{game.players[pending.from].name} offered you a trade — see the popup to accept or decline.</div>
+            ) : (
+              <div style={{ fontSize: 12, color: "#6f78a8", marginTop: 8 }}>Make trades with other players to exchange properties, money and bonus cards. Use the Create button to make a new trade.</div>
+            )}
+            {tradeResult && <div style={{ fontSize: 12, color: "#a8ff3e", marginTop: 8 }}>{tradeResult}</div>}
+          </div>
+
+          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: 6 }}>My properties ({myProps.length})</div>
+            {myProps.length === 0 ? (
+              <div style={{ fontSize: 12, color: "#6f78a8" }}>You don&apos;t own any properties yet.</div>
+            ) : (
+              myProps.map((t) => {
+                const s = game.tiles[t.id];
+                return (
+                  <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, padding: "5px 2px", cursor: "pointer", color: "#d5d9ef" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <span style={{ width: 10, height: 10, borderRadius: 2, background: t.group !== undefined ? GROUPS[t.group].color : "#888", display: "inline-block" }} />
+                      {t.name}{s.mortgaged ? " (mortgaged)" : ""}
+                    </span>
+                    <span style={{ color: "#9aa3c7", whiteSpace: "nowrap" }}>
+                      {s.houses === 5 ? "HOTEL" : s.houses > 0 ? `×${s.houses} house${s.houses > 1 ? "s" : ""}` : fmt(t.price ?? 0)}
+                    </span>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>
 
+      {/* Toast */}
+      {toast && (
+        <div key={toast.id} className="toast-in" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 80, background: "#3a3a5e", color: "#fff", fontSize: 13, padding: "10px 12px", borderRadius: 9, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 4px 18px rgba(0,0,0,0.5)", maxWidth: 320 }}>
+          <span>{toast.text}</span>
+          <button onClick={() => setToast(null)} style={{ background: "none", border: "none", color: "#9aa3c7", fontSize: 14, fontWeight: 700, padding: 0 }}>✕</button>
+        </div>
+      )}
       {/* Deed modal */}
       {selTile && selState && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setSelectedTile(null)}>
-          <div style={{ background: "#f7f3e8", color: "#1a1a1a", borderRadius: 12, padding: 0, width: 340, maxWidth: "94vw", overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#1a1a1a", color: "#fff", padding: "14px 16px", textAlign: "center" }}>
-              <div style={{ fontSize: 12, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setSelectedTile(null)}>
+          <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", color: "#eef1f8", borderRadius: 14, padding: 0, width: 360, maxWidth: "94vw", overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "14px 16px", textAlign: "center", position: "relative" }}>
+              <button onClick={() => setSelectedTile(null)} style={{ position: "absolute", top: 8, right: 10, background: "none", border: "none", color: "#fff", fontSize: 16, fontWeight: 700 }}>✕</button>
+              <div style={{ fontSize: 11, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
               <div style={{ fontSize: 22, fontWeight: 800 }}>{selTile.name}</div>
             </div>
             <div style={{ padding: 16, fontSize: 14 }}>
               {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
-              {selState.mortgaged && <div style={{ color: "#b00", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
+              {selState.mortgaged && <div style={{ color: "#ff5f5f", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
               {selTile.kind === "place" && selTile.rentLevels && (
                 <div style={{ marginTop: 10 }}>
                   <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
                   {[["No buildings", 0], ["1 house", 1], ["2 houses", 2], ["3 houses", 3], ["4 houses", 4], ["Hotel", 5]].map(([label, lvl]) => (
-                    <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#ffe9a8" : "transparent", padding: "2px 6px", borderRadius: 4 }}>
+                    <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "2px 6px", borderRadius: 4 }}>
                       <span>{label}</span><b>{fmt(selTile.rentLevels![lvl as number])}</b>
                     </div>
                   ))}
@@ -1249,20 +1519,20 @@ export default function Page() {
                   <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mortgage value</span><b>{fmt(Math.floor((selTile.price ?? 0) / 2))}</b></div>
                 </div>
               )}
-              {selTile.kind === "transport" && <div style={{ marginTop: 10, lineHeight: 1.6 }}>Rent: ৳25 with 1 transport, ৳50 with 2, ৳100 with 3, ৳200 with all 4.</div>}
-              {selTile.kind === "utility" && <div style={{ marginTop: 10, lineHeight: 1.6 }}>Rent: dice roll × 4 with one utility, × 10 with both.</div>}
+              {selTile.kind === "transport" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: ৳25 with 1 transport, ৳50 with 2, ৳100 with 3, ৳200 with all 4.</div>}
+              {selTile.kind === "utility" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: dice roll × 4 with one utility, × 10 with both.</div>}
               {selState.owner === 0 && humanTurn && (
                 <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
                   {selTile.kind === "place" && (
                     <>
                       <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ flex: 1, padding: "9px 6px", borderRadius: 8, border: "none", background: "#1fb25a", color: "#fff", fontWeight: 700 }}>Build ({fmt(selTile.houseCost ?? 0)})</button>
-                      <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} style={{ flex: 1, padding: "9px 6px", borderRadius: 8, border: "none", background: "#f4a261", color: "#0b1226", fontWeight: 700 }}>Sell Building</button>
+                      <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} style={{ flex: 1, padding: "9px 6px", borderRadius: 8, border: "none", background: "#ff7a1a", color: "#fff", fontWeight: 700 }}>Sell Building</button>
                     </>
                   )}
-                  <button onClick={() => toggleMortgage(selTile.id)} disabled={selState.houses > 0 && !selState.mortgaged} style={{ flex: 1, padding: "9px 6px", borderRadius: 8, border: "none", background: "#4361ee", color: "#fff", fontWeight: 700 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage (${fmt(Math.floor((selTile.price ?? 0) / 2))})`}</button>
+                  <button onClick={() => toggleMortgage(selTile.id)} disabled={selState.houses > 0 && !selState.mortgaged} style={{ flex: 1, padding: "9px 6px", borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage (${fmt(Math.floor((selTile.price ?? 0) / 2))})`}</button>
                 </div>
               )}
-              <button onClick={() => setSelectedTile(null)} style={{ marginTop: 14, width: "100%", padding: 10, borderRadius: 8, border: "1px solid #999", background: "transparent", fontWeight: 700 }}>Close</button>
+              <button onClick={() => setSelectedTile(null)} style={{ marginTop: 14, width: "100%", padding: 10, borderRadius: 8, border: "1px solid #2c2c5e", background: "transparent", color: "#fff", fontWeight: 700 }}>Close</button>
             </div>
           </div>
         </div>
@@ -1270,11 +1540,17 @@ export default function Page() {
 
       {/* Buy modal */}
       {pending?.type === "buy" && !game.players[game.turn].isBot && (
-        <Modal title="Buy this property?">
-          <p style={{ fontSize: 15 }}>{game.board[pending.tile].name} — {fmt(game.board[pending.tile].price ?? 0)}</p>
-          <p style={{ color: "#aab4d4", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Declining sends it to auction, where bots will bid.</p>
+        <Modal title="Buy this property?" onClose={() => startAuction(pending.tile)}>
+          <p style={{ fontSize: 15, margin: "0 0 6px" }}>{game.board[pending.tile].name} — {fmt(game.board[pending.tile].price ?? 0)}</p>
+          <p style={{ color: "#9aa3c7", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Declining sends it to auction, where bots will bid.</p>
+          {game.board[pending.tile].rentLevels && (
+            <div style={{ fontSize: 13, marginBottom: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><span>Rent (no buildings)</span><b>{fmt(game.board[pending.tile].rentLevels![0])}</b></div>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><span>Rent (hotel)</span><b>{fmt(game.board[pending.tile].rentLevels![5])}</b></div>
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={buyCurrent} disabled={game.players[game.turn].money < (game.board[pending.tile].price ?? 0)} style={btnGold}>Buy for {fmt(game.board[pending.tile].price ?? 0)}</button>
+            <button onClick={buyCurrent} disabled={game.players[game.turn].money < (game.board[pending.tile].price ?? 0)} style={btnPurple}>Buy for {fmt(game.board[pending.tile].price ?? 0)}</button>
             <button onClick={() => startAuction(pending.tile)} style={btnGhost}>Decline — Auction</button>
           </div>
         </Modal>
@@ -1283,11 +1559,11 @@ export default function Page() {
       {/* Card modal */}
       {pending?.type === "card" && (
         <Modal title={pending.deck === "treasure" ? "Treasure Card" : "Surprise Card"}>
-          <div style={{ background: "#f7f3e8", color: "#1a1a1a", borderRadius: 10, padding: 18, textAlign: "center", border: `4px solid ${pending.deck === "treasure" ? "#f5b942" : "#7b5cff"}` }}>
+          <div style={{ background: "#23234d", color: "#fff", borderRadius: 10, padding: 18, textAlign: "center", border: `3px solid ${pending.deck === "treasure" ? "#f5b942" : "#ff5fa2"}` }}>
             <div style={{ fontSize: 18, fontWeight: 800 }}>{pending.card.title}</div>
-            <p style={{ fontSize: 14, lineHeight: 1.6 }}>{pending.card.text}</p>
+            <p style={{ fontSize: 14, lineHeight: 1.6, color: "#c6cfe6" }}>{pending.card.text}</p>
           </div>
-          <button onClick={continueCard} style={{ ...btnGold, width: "100%", marginTop: 12 }}>Continue</button>
+          <button onClick={continueCard} style={{ ...btnPurple, width: "100%", marginTop: 12 }}>Continue</button>
         </Modal>
       )}
 
@@ -1295,9 +1571,9 @@ export default function Page() {
       {pending?.type === "pay" && !game.players[game.turn].isBot && (
         <Modal title="Payment due">
           <p style={{ fontSize: 15 }}>You owe <b>{fmt(pending.amount)}</b> ({pending.reason}){pending.to !== null ? ` to ${game.players[pending.to].name}` : " to the bank"}.</p>
-          <p style={{ color: "#aab4d4", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Sell buildings or mortgage properties from the deed panel (click a tile on the board) to raise the money, then come back and pay.</p>
+          <p style={{ color: "#9aa3c7", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Sell buildings or mortgage properties from the deed panel (click a tile on the board) to raise the money, then come back and pay.</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button onClick={payPending} disabled={game.players[game.turn].money < pending.amount} style={btnGold}>Pay {fmt(pending.amount)}</button>
+            <button onClick={payPending} disabled={game.players[game.turn].money < pending.amount} style={btnPurple}>Pay {fmt(pending.amount)}</button>
             <button onClick={declareBankruptFromPay} style={btnGhost}>I cannot pay — declare bankruptcy</button>
           </div>
         </Modal>
@@ -1307,89 +1583,98 @@ export default function Page() {
       {pending?.type === "auction" && (
         <Modal title={`Auction — ${game.board[pending.tile].name}`}>
           <p style={{ fontSize: 15 }}>Current bid: <b>{fmt(pending.bid)}</b>{pending.bidder !== null ? ` by ${game.players[pending.bidder].name}` : " (no bids yet)"}</p>
-          <p style={{ color: "#aab4d4", fontSize: 13 }}>Now bidding: <b style={{ color: "#fff" }}>{game.players[pending.current].name}</b> · Your money: {fmt(game.players[0].money)}</p>
+          <p style={{ color: "#9aa3c7", fontSize: 13 }}>Now bidding: <b style={{ color: "#fff" }}>{game.players[pending.current].name}</b> · Your money: {fmt(game.players[0].money)}</p>
           {pending.current === 0 ? (
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button onClick={() => auctionAct("bid10")} disabled={game.players[0].money <= pending.bid + 10} style={btnGold}>Bid +৳10</button>
-              <button onClick={() => auctionAct("bid50")} disabled={game.players[0].money <= pending.bid + 50} style={btnGold}>Bid +৳50</button>
+              <button onClick={() => auctionAct("bid10")} disabled={game.players[0].money <= pending.bid + 10} style={btnPurple}>Bid +৳10</button>
+              <button onClick={() => auctionAct("bid50")} disabled={game.players[0].money <= pending.bid + 50} style={btnPurple}>Bid +৳50</button>
               <button onClick={() => auctionAct("pass")} style={btnGhost}>Pass</button>
             </div>
           ) : (
-            <p style={{ color: "#aab4d4" }}>Waiting for {game.players[pending.current].name} to bid or pass…</p>
+            <p style={{ color: "#9aa3c7" }}>Waiting for {game.players[pending.current].name} to bid or pass…</p>
           )}
         </Modal>
       )}
 
-      {/* Trade offer from a bot */}
+      {/* Trade offer from a bot — "View trade" style */}
       {pending?.type === "tradeOffer" && pending.to === 0 && (
-        <Modal title={`Trade offer from ${game.players[pending.from].name}`}>
-          <p style={{ fontSize: 15 }}>
-            {game.players[pending.from].name} offers {pending.giveCash > 0 ? fmt(pending.giveCash) : "nothing"}
-            {pending.giveTiles.length > 0 ? ` + ${pending.giveTiles.map((id) => game.board[id].name).join(", ")}` : ""}
-            {" "}for your {pending.getTiles.map((id) => game.board[id].name).join(", ")}
-            {pending.getCash > 0 ? ` + ${fmt(pending.getCash)}` : ""}.
-          </p>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button onClick={acceptTradeOffer} style={btnGold}>Accept</button>
-            <button onClick={declineTradeOffer} style={btnGhost}>Decline</button>
+        <TradeModal title="View trade" onClose={declineTradeOffer}>
+          <TradeSides
+            leftName={game.players[pending.from].name}
+            leftColor={game.players[pending.from].color}
+            leftCash={pending.giveCash}
+            leftTiles={pending.giveTiles.map((id) => ({ name: game.board[id].name, price: game.board[id].price ?? 0 }))}
+            rightName={game.players[pending.to].name}
+            rightColor={game.players[pending.to].color}
+            rightCash={pending.getCash}
+            rightTiles={pending.getTiles.map((id) => ({ name: game.board[id].name, price: game.board[id].price ?? 0 }))}
+          />
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <button onClick={acceptTradeOffer} style={{ ...btnPurple, flex: 1 }}>Accept</button>
+            <button onClick={declineTradeOffer} style={{ ...btnGhost, flex: 1 }}>Decline</button>
           </div>
-        </Modal>
+        </TradeModal>
       )}
 
       {/* Human-initiated trade modal */}
       {tradeOpen && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setTradeOpen(false)}>
-          <div style={{ background: "#141c33", border: "1px solid #2a3554", borderRadius: 12, padding: 20, width: 520, maxWidth: "94vw", maxHeight: "88vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ margin: "0 0 10px", color: "#f5b942" }}>Trade with a bot</h3>
-            <p style={{ fontSize: 13, color: "#aab4d4" }}>Bots only accept fair deals — a deal that completes their set, or clearly pays them more than it is worth.</p>
-            <label style={{ fontSize: 13, color: "#aab4d4" }}>Trade with
-              <select value={tradeTo} onChange={(e) => setTradeTo(Number(e.target.value))} style={{ marginLeft: 8, padding: 8, borderRadius: 8, background: "#0b1226", color: "#fff", border: "1px solid #2a3554" }}>
-                {game.players.filter((p) => p.isBot && !p.bankrupt).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
-              <div>
-                <b style={{ fontSize: 13 }}>You give</b>
-                {game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => (
-                  <label key={t.id} style={{ display: "block", fontSize: 13, padding: "4px 0" }}>
-                    <input type="checkbox" checked={tradeGive.includes(t.id)} onChange={() => setTradeGive(tradeGive.includes(t.id) ? tradeGive.filter((x) => x !== t.id) : [...tradeGive, t.id])} /> {t.name}
-                  </label>
-                ))}
-                <label style={{ display: "block", fontSize: 13, marginTop: 6 }}>+ Cash <input type="number" min={0} value={tradeGiveCash} onChange={(e) => setTradeGiveCash(Math.max(0, Number(e.target.value)))} style={{ width: 90, padding: 6, borderRadius: 6, background: "#0b1226", color: "#fff", border: "1px solid #2a3554" }} /></label>
-              </div>
-              <div>
-                <b style={{ fontSize: 13 }}>You receive</b>
-                {game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => (
-                  <label key={t.id} style={{ display: "block", fontSize: 13, padding: "4px 0" }}>
-                    <input type="checkbox" checked={tradeGet.includes(t.id)} onChange={() => setTradeGet(tradeGet.includes(t.id) ? tradeGet.filter((x) => x !== t.id) : [...tradeGet, t.id])} /> {t.name}
-                  </label>
-                ))}
-                <label style={{ display: "block", fontSize: 13, marginTop: 6 }}>+ Cash <input type="number" min={0} value={tradeGetCash} onChange={(e) => setTradeGetCash(Math.max(0, Number(e.target.value)))} style={{ width: 90, padding: 6, borderRadius: 6, background: "#0b1226", color: "#fff", border: "1px solid #2a3554" }} /></label>
-              </div>
+        <TradeModal title="Create trade" onClose={() => setTradeOpen(false)}>
+          <label style={{ fontSize: 13, color: "#9aa3c7" }}>Trade with
+            <select value={tradeTo} onChange={(e) => setTradeTo(Number(e.target.value))} style={{ marginLeft: 8, padding: 8, borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e" }}>
+              {game.players.filter((p) => p.isBot && !p.bankrupt).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginTop: 12 }}>
+            <div>
+              <b style={{ fontSize: 13 }}>You give</b>
+              {game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => (
+                <label key={t.id} style={{ display: "block", fontSize: 13, padding: "4px 0" }}>
+                  <input type="checkbox" checked={tradeGive.includes(t.id)} onChange={() => setTradeGive(tradeGive.includes(t.id) ? tradeGive.filter((x) => x !== t.id) : [...tradeGive, t.id])} /> {t.name}
+                </label>
+              ))}
+              <label style={{ display: "block", fontSize: 13, marginTop: 8 }}>Cash
+                <input type="range" min={0} max={Math.max(100, game.players[0].money)} step={10} value={tradeGiveCash} onChange={(e) => setTradeGiveCash(Number(e.target.value))} style={{ width: "100%", accentColor: "#7c5cff" }} />
+                <span style={{ display: "inline-block", background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 700 }}>{tradeGiveCash} $</span>
+              </label>
             </div>
-            {tradeResult && <p style={{ fontSize: 14, color: "#f5b942" }}>{tradeResult}</p>}
-            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-              <button onClick={sendTradeOffer} style={btnGold}>Send Offer</button>
-              <button onClick={() => setTradeOpen(false)} style={btnGhost}>Close</button>
+            <div>
+              <b style={{ fontSize: 13 }}>You receive</b>
+              {game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => (
+                <label key={t.id} style={{ display: "block", fontSize: 13, padding: "4px 0" }}>
+                  <input type="checkbox" checked={tradeGet.includes(t.id)} onChange={() => setTradeGet(tradeGet.includes(t.id) ? tradeGet.filter((x) => x !== t.id) : [...tradeGet, t.id])} /> {t.name}
+                </label>
+              ))}
+              <label style={{ display: "block", fontSize: 13, marginTop: 8 }}>Cash
+                <input type="range" min={0} max={Math.max(100, game.players[tradeTo]?.money ?? 0)} step={10} value={tradeGetCash} onChange={(e) => setTradeGetCash(Number(e.target.value))} style={{ width: "100%", accentColor: "#7c5cff" }} />
+                <span style={{ display: "inline-block", background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "2px 10px", fontSize: 12, fontWeight: 700 }}>{tradeGetCash} $</span>
+              </label>
             </div>
           </div>
-        </div>
+          {tradeResult && <p style={{ fontSize: 14, color: "#a8ff3e" }}>{tradeResult}</p>}
+          <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+            <button
+              onClick={sendTradeOffer}
+              style={btnPurple}
+            >Send Offer</button>
+            <button onClick={() => setTradeOpen(false)} style={btnGhost}>Close</button>
+          </div>
+        </TradeModal>
       )}
 
       {/* Winner overlay */}
       {game.winner !== null && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.8)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}>
-          <div style={{ background: "#141c33", border: "2px solid #f5b942", borderRadius: 16, padding: 28, textAlign: "center", maxWidth: 480 }}>
-            <div style={{ fontSize: 13, letterSpacing: 3, color: "#f5b942" }}>WINNER</div>
-            <h2 style={{ fontSize: 32, margin: "8px 0" }}>{game.players[game.winner].name} wins!</h2>
-            <p style={{ color: "#aab4d4" }}>Last player standing on the {div.name} board.</p>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}>
+          <div className="modal-pop" style={{ background: "#1e1e42", border: "2px solid #7c5cff", borderRadius: 16, padding: 28, textAlign: "center", maxWidth: 480 }}>
+            <div style={{ fontSize: 13, letterSpacing: 3, color: "#a8ff3e" }}>WINNER</div>
+            <h2 style={{ fontSize: 32, margin: "8px 0", color: "#fff" }}>{game.players[game.winner].name} wins!</h2>
+            <p style={{ color: "#9aa3c7" }}>Last player standing on the {div.name} board.</p>
             {game.players.map((p) => (
               <div key={p.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 14, padding: "4px 0", color: "#c6cfe6" }}>
                 <span>{p.name}{p.bankrupt ? " (bankrupt)" : ""}</span>
                 <span>{fmt(p.money)} · {game.board.filter((t) => game.tiles[t.id].owner === p.id).length} properties</span>
               </div>
             ))}
-            <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ ...btnGold, width: "100%", marginTop: 18, padding: 14 }}>Play Again — Choose Division</button>
+            <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ ...btnPurple, width: "100%", marginTop: 18, padding: 14 }}>Play Again — Choose Division</button>
           </div>
         </div>
       )}
@@ -1397,16 +1682,194 @@ export default function Page() {
   );
 }
 
-const btnGold: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "none", background: "#f5b942", color: "#0b1226", fontWeight: 700 };
-const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "1px solid #f5b942", background: "transparent", color: "#f5b942", fontWeight: 700 };
+/* ============================== Richup-style UI pieces ============================== */
 
-function Modal({ title, children }: { title: string; children: React.ReactNode }) {
+const btnPurple: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700 };
+const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "1px solid #7c5cff", background: "transparent", color: "#c9bfff", fontWeight: 700 };
+
+function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
-      <div style={{ background: "#141c33", border: "1px solid #f5b942", borderRadius: 12, padding: 20, width: 420, maxWidth: "94vw" }}>
-        <h3 style={{ margin: "0 0 10px", color: "#f5b942" }}>{title}</h3>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 420, maxWidth: "94vw", position: "relative" }}>
+        {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 12, background: "none", border: "none", color: "#9aa3c7", fontSize: 16, fontWeight: 700 }}>✕</button>}
+        <h3 style={{ margin: "0 0 10px", color: "#fff" }}>{title}</h3>
         {children}
       </div>
     </div>
+  );
+}
+
+function TradeModal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 520, maxWidth: "94vw", maxHeight: "88vh", overflowY: "auto", position: "relative" }}>
+        <button onClick={onClose} style={{ position: "absolute", top: 10, right: 12, background: "none", border: "none", color: "#9aa3c7", fontSize: 16, fontWeight: 700 }}>✕</button>
+        <h3 style={{ margin: "0 0 14px", color: "#fff", textAlign: "center" }}>{title}</h3>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function TradeSides(props: {
+  leftName: string; leftColor: string; leftCash: number; leftTiles: { name: string; price: number }[];
+  rightName: string; rightColor: string; rightCash: number; rightTiles: { name: string; price: number }[];
+}) {
+  return (
+    <div style={{ display: "flex", gap: 12, alignItems: "stretch" }}>
+      <TradeSide name={props.leftName} color={props.leftColor} cash={props.leftCash} tiles={props.leftTiles} />
+      <div style={{ width: 2, background: "#12122b", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ position: "absolute", background: "#23234d", borderRadius: "50%", width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13, fontWeight: 800 }}>↔</span>
+      </div>
+      <TradeSide name={props.rightName} color={props.rightColor} cash={props.rightCash} tiles={props.rightTiles} />
+    </div>
+  );
+}
+
+function TradeSide({ name, color, cash, tiles }: { name: string; color: string; cash: number; tiles: { name: string; price: number }[] }) {
+  return (
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+        <FaceToken color={color} size={28} name={name} />
+        <b style={{ color: "#fff", fontSize: 14 }}>{name}</b>
+      </div>
+      <input type="range" min={0} max={Math.max(cash, 100)} value={cash} readOnly style={{ width: "100%", accentColor: "#7c5cff" }} />
+      <div style={{ textAlign: "center" }}>
+        <span style={{ display: "inline-block", background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>{cash} $</span>
+      </div>
+      <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+        {tiles.length === 0 && <div style={{ fontSize: 12, color: "#6f78a8" }}>No properties</div>}
+        {tiles.map((t) => (
+          <div key={t.name} style={{ background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "6px 12px", fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8 }}>
+            <span>{t.name}</span><b>${t.price}</b>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Round cartoon face token: coloured circle with two eyes. */
+function FaceToken({ color, size, name }: { color: string; size: number; name: string }) {
+  return (
+    <span
+      title={name}
+      style={{
+        width: size, height: size, borderRadius: "50%", background: color, flexShrink: 0,
+        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: size * 0.18,
+        border: "1.5px solid rgba(255,255,255,0.85)", boxShadow: "0 1px 3px rgba(0,0,0,0.4)",
+      }}
+    >
+      <span style={{ width: size * 0.16, height: size * 0.16, borderRadius: "50%", background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ width: size * 0.08, height: size * 0.08, borderRadius: "50%", background: "#111" }} />
+      </span>
+      <span style={{ width: size * 0.16, height: size * 0.16, borderRadius: "50%", background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ width: size * 0.08, height: size * 0.08, borderRadius: "50%", background: "#111" }} />
+      </span>
+    </span>
+  );
+}
+
+function CrownGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#f5b942" aria-label="current player">
+      <path d="M3 8l4 4 5-6 5 6 4-4-1.5 11h-15L3 8z" />
+    </svg>
+  );
+}
+
+function HouseGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#fff" aria-label="house">
+      <path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z" />
+    </svg>
+  );
+}
+
+function HotelGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#fff" aria-label="hotel">
+      <path d="M5 21V5a2 2 0 012-2h6a2 2 0 012 2v16h-3v-4H8v4H5zm4-12h2v2H9v-2zm4 0h2v2h-2v-2zm-4 4h2v2H9v-2zm4 0h2v2h-2v-2z" />
+    </svg>
+  );
+}
+
+function PlaneGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#1a1a2e" aria-label="airport">
+      <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L19 19v-5.5l2 2.5z" />
+    </svg>
+  );
+}
+
+function JailBars({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#55556e" strokeWidth="2.4" aria-label="jail">
+      <path d="M5 3v18M10 3v18M15 3v18M20 3v18M3 5h18M3 19h18" />
+    </svg>
+  );
+}
+
+function PalmGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#2dd4bf" aria-label="vacation">
+      <path d="M12 22c-.6 0-1-.4-1-1 0-4 .5-8 1.5-11 .1-.4.6-.6 1-.4.4.1.6.6.4 1-.8 2.7-1.3 6.3-1.3 9.9.4-.3 1-.7 1.7-1 2.5-1.2 5-1.2 6.5-.2.4.3.5.8.2 1.2-.3.4-.8.5-1.2.2-1.1-.7-3.2-.6-5 .3-1 .5-1.8 1.2-2.3 2-.2.5-.7.8-1.2.8z" />
+      <path d="M12 10C9 7 5 6.5 2 8c2.5 1 5 3 6.5 5 .5-1.2 1.5-2.4 3.5-3zm0 0c3-3 7-3.5 10-2-2.5 1-5 3-6.5 5-.5-1.2-1.5-2.4-3.5-3zm0 0c-.5-3.5 1-7 4-9-.5 2.5-1.5 5-3 7-.5-.5-1-1-1 2z" opacity="0.85" />
+    </svg>
+  );
+}
+
+function SkullGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#55556e" aria-label="go to prison">
+      <path d="M12 2a8 8 0 00-8 8c0 2.9 1.6 5.4 4 6.8V20a2 2 0 002 2h4a2 2 0 002-2v-3.2c2.4-1.4 4-3.9 4-6.8a8 8 0 00-8-8zM8.5 12a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zm7 0a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zM11 15h2l-.7 2.5h-.6L11 15z" />
+    </svg>
+  );
+}
+
+function ChestGlyph({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#7a4a00" aria-label="treasure">
+      <path d="M4 9a8 8 0 018-8 8 8 0 018 8v1H4V9zm-1 3h18v8a1 1 0 01-1 1H4a1 1 0 01-1-1v-8zm9-1a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" />
+    </svg>
+  );
+}
+
+/** Large white die with black pips. Settles tilted; shakes briefly while rolling. */
+function Die({ value, rolling, variant }: { value: number; rolling: boolean; variant: 1 | 2 }) {
+  const pips: Record<number, number[]> = {
+    1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
+  };
+  const active = new Set(pips[value] ?? [4]);
+  return (
+    <div
+      className={rolling ? (variant === 1 ? "dice-shake" : "dice-shake2") : undefined}
+      style={{
+        width: 62, height: 62, borderRadius: 12, background: "#ffffff",
+        boxShadow: "0 8px 18px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.12)",
+        transform: variant === 1 ? "rotate(-8deg)" : "rotate(7deg)",
+        display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
+        padding: 9,
+      }}
+    >
+      {Array.from({ length: 9 }).map((_, i) => (
+        <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {active.has(i) && <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#111" }} />}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Small white die icon used inside the Roll button. */
+function MiniDie() {
+  return (
+    <span style={{ width: 18, height: 18, borderRadius: 4, background: "#fff", display: "inline-grid", gridTemplateColumns: "repeat(3,1fr)", gridTemplateRows: "repeat(3,1fr)", padding: 2.5 }}>
+      {[0, 4, 8].map((i) => (
+        <span key={i} style={{ gridColumn: (i % 3) + 1, gridRow: Math.floor(i / 3) + 1, display: "flex", alignItems: "center", justifyContent: "center" }}>
+          <span style={{ width: 3.5, height: 3.5, borderRadius: "50%", background: "#111" }} />
+        </span>
+      ))}
+    </span>
   );
 }
