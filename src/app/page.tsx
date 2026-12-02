@@ -15,6 +15,7 @@ interface Player {
   inJail: boolean;
   jailTurns: number;
   jailCards: number;
+  skipTurn: boolean; // landing on Vacation: skips the player's next turn (Richup)
   bankrupt: boolean;
   turns: number; // turns completed — shown in the Game over statistics
 }
@@ -45,8 +46,8 @@ type Pending =
   | { type: "buy"; tile: number }
   | { type: "card"; deck: "treasure" | "surprise"; card: Card }
   | { type: "pay"; amount: number; to: number | null; reason: string; toPot?: boolean }
-  | { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number }
-  | { type: "tradeOffer"; from: number; to: number; giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number }
+  | { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] }
+  | { type: "tradeOffer"; from: number; to: number; giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number; negotiations?: number; lastNegotiator?: number | null; botNegotiated?: boolean; resumePhase?: TurnPhase }
   | null;
 
 type TurnPhase = "needRoll" | "jailAction" | "await" | "done" | "over";
@@ -149,23 +150,30 @@ function buildAllDivisionsBoard(): Tile[] {
 const PASS_GO = 200;
 const LAND_GO = 300; // Richup (latest video, Dec 2026): passing START pays ৳200, landing exactly on START pays ৳300
 const JAIL_FINE = 50;
+const AUCTION_COUNTDOWN = 10; // "Sold in N… 🔨" — resets on every bid
+/** Loading-screen tips, cycled while entering a room (Richup). */
+const LOADING_TIPS = [
+  "Invite your friends to double the fun",
+  "Sign in to collect coins and enhance your experience",
+  "The more players in a game, the harder it is to thrive",
+];
 
 /* ============================== Cards ============================== */
 
 const TREASURE_CARDS: Card[] = [
   { id: "t1", title: "Eid Bonus", text: "Eid bonus from your office. Collect ৳100.", effect: { type: "money", amount: 100 } },
-  { id: "t2", title: "Tax Refund", text: "Income tax refund. Collect ৳50.", effect: { type: "money", amount: 50 } },
-  { id: "t3", title: "Hospital Bill", text: "A family member fell ill. Pay ৳100 for hospital bills.", effect: { type: "money", amount: -100 } },
+  { id: "t2", title: "Trading Stocks", text: "From trading stocks you earned ৳50.", effect: { type: "money", amount: 50 } },
+  { id: "t3", title: "Good Business", text: "Beneficial business decisions. You made a profit of ৳25.", effect: { type: "money", amount: 25 } },
   { id: "t4", title: "School Fees", text: "Admission fees for your child. Pay ৳50.", effect: { type: "money", amount: -50 } },
-  { id: "t5", title: "Wedding Gift", text: "You received cash gifts at a wedding. Collect ৳150.", effect: { type: "money", amount: 150 } },
-  { id: "t6", title: "Rickshaw Fare", text: "Rickshaw fares across the city. Pay ৳20.", effect: { type: "money", amount: -20 } },
-  { id: "t7", title: "Lottery Win", text: "You won a small lottery. Collect ৳200.", effect: { type: "money", amount: 200 } },
-  { id: "t8", title: "House Repairs", text: "Monsoon damaged your buildings. Pay ৳40 per house and ৳100 per hotel.", effect: { type: "payPerHouse", perHouse: 40, perHotel: 100 } },
+  { id: "t5", title: "Sibling Gift", text: "You received ৳100 from your sibling.", effect: { type: "money", amount: 100 } },
+  { id: "t6", title: "Phone Repair", text: "Your phone died. Pay ৳50 for a repair.", effect: { type: "money", amount: -50 } },
+  { id: "t7", title: "Lottery Prize", text: "You got a lottery prize. Receive ৳15.", effect: { type: "money", amount: 15 } },
+  { id: "t8", title: "Renovation", text: "It's time to renovate your properties. Pay ৳30 per house and ৳120 per hotel you own.", effect: { type: "payPerHouse", perHouse: 30, perHotel: 120 } },
   { id: "t9", title: "Festival Collection", text: "Everyone contributes to the neighbourhood festival. Collect ৳50 from each player.", effect: { type: "collectFromAll", amount: 50 } },
   { id: "t10", title: "Advance to START", text: "Advance to START and collect ৳300.", effect: { type: "moveTo", target: "go" } },
   { id: "t11", title: "Get Out of Jail Free", text: "Keep this card. Use it to leave Jail without paying.", effect: { type: "jailCard" } },
-  { id: "t12", title: "Traffic Fine", text: "Your car was parked in a no-parking zone. Pay ৳30.", effect: { type: "money", amount: -30 } },
-  { id: "t13", title: "Birthday Gift", text: "Friends gave you birthday money. Collect ৳75.", effect: { type: "money", amount: 75 } },
+  { id: "t12", title: "Car Insurance", text: "Car rental insurance. Pay ৳60.", effect: { type: "money", amount: -60 } },
+  { id: "t13", title: "Gift Cards", text: "From gift cards you get ৳100.", effect: { type: "money", amount: 100 } },
   { id: "t14", title: "Flood Relief", text: "You donated to flood relief. Pay ৳75.", effect: { type: "money", amount: -75 } },
   { id: "t15", title: "Advance to Transport", text: "Advance to the nearest transport hub.", effect: { type: "moveTo", target: "nearestTransport" } },
   { id: "t16", title: "Go to Jail", text: "You were caught fare-dodging on the bus. Go directly to Jail.", effect: { type: "moveTo", target: "jail" } },
@@ -177,17 +185,17 @@ const SURPRISE_CARDS: Card[] = [
   { id: "s3", title: "Utility Rush", text: "Advance to the nearest utility.", effect: { type: "moveTo", target: "nearestUtility" } },
   { id: "s4", title: "Go to Jail", text: "Caught speeding on the highway. Go directly to Jail.", effect: { type: "moveTo", target: "jail" } },
   { id: "s5", title: "Pardon Card", text: "You drew a Pardon card from the Surprise stack. Keep this card — use it to leave Jail without paying.", effect: { type: "jailCard" } },
-  { id: "s6", title: "Bank Dividend", text: "Your bank paid a dividend. Collect ৳100.", effect: { type: "money", amount: 100 } },
-  { id: "s7", title: "Traffic Police Fine", text: "You jumped a red light. Pay ৳25.", effect: { type: "money", amount: -25 } },
+  { id: "s6", title: "Stock Dividend", text: "Stock agency pays you dividend of ৳60.", effect: { type: "money", amount: 60 } },
+  { id: "s7", title: "Tax Bill", text: "Pay tax of ৳20.", effect: { type: "money", amount: -20 } },
   { id: "s8", title: "Move Forward 3", text: "A friend gives you a lift. Advance 3 spaces.", effect: { type: "advance", steps: 3 } },
   { id: "s9", title: "Treat Everyone", text: "You treated everyone to biryani. Pay ৳25 to each player.", effect: { type: "payAll", amount: 25 } },
   { id: "s10", title: "Collect From All", text: "Your shop did great business. Collect ৳40 from each player.", effect: { type: "collectFromAll", amount: 40 } },
   { id: "s11", title: "Building Repairs", text: "Repairs after a storm. Pay ৳25 per house and ৳75 per hotel.", effect: { type: "payPerHouse", perHouse: 25, perHotel: 75 } },
-  { id: "s12", title: "Eid Shopping", text: "Eid shopping for the whole family. Pay ৳80.", effect: { type: "money", amount: -80 } },
-  { id: "s13", title: "Cricket Bet Win", text: "Your cricket bet came through. Collect ৳120.", effect: { type: "money", amount: 120 } },
+  { id: "s12", title: "Scholarship", text: "From a scholarship you get ৳100.", effect: { type: "money", amount: 100 } },
+  { id: "s13", title: "New Investment", text: "You have a new investment, Receive ৳150.", effect: { type: "money", amount: 150 } },
   { id: "s14", title: "Ferry Delay", text: "The ferry was late. Move back 3 spaces.", effect: { type: "advance", steps: -3 } },
   { id: "s15", title: "Holiday Trip", text: "Advance to Vacation.", effect: { type: "moveTo", target: "vacation" } },
-  { id: "s16", title: "Nearest Transport", text: "Advance to the nearest transport hub.", effect: { type: "moveTo", target: "nearestTransport" } },
+  { id: "s16", title: "Next Company", text: "Advance to the next company.", effect: { type: "moveTo", target: "nearestUtility" } },
 ];
 
 /* ============================== Helpers ============================== */
@@ -263,6 +271,22 @@ function activePlayers(g: GameState): Player[] {
   return g.players.filter((p) => !p.bankrupt);
 }
 
+/** Advance to the next alive player, skipping anyone spending a turn on
+    Vacation (their skipTurn flag is cleared as they are skipped). If every
+    other player is skipped, the turn comes back to the first alive player. */
+function advanceToNextPlayer(g: GameState) {
+  let next = (g.turn + 1) % g.players.length;
+  for (let i = 0; i < g.players.length; i++) {
+    const p = g.players[next];
+    if (p.bankrupt) { next = (next + 1) % g.players.length; continue; }
+    if (p.skipTurn) { p.skipTurn = false; next = (next + 1) % g.players.length; continue; }
+    break;
+  }
+  g.turn = next;
+  g.botActed = false;
+  g.turnPhase = g.players[next].inJail ? "jailAction" : "needRoll";
+}
+
 /** Sell houses / mortgage properties until the player can pay `amount`, or runs out. */
 function liquidate(g: GameState, pid: number, amount: number): boolean {
   const p = g.players[pid];
@@ -276,9 +300,10 @@ function liquidate(g: GameState, pid: number, amount: number): boolean {
     if (owned.length === 0) break;
     const t = owned[0];
     const s = g.tiles[t.id];
+    const wasHotel = s.houses === 5;
     s.houses -= 1;
     p.money += Math.floor((t.houseCost ?? 0) / 2);
-    log(g, `${p.name} sold a building on ${t.name} for ${fmt(Math.floor((t.houseCost ?? 0) / 2))}.`);
+    log(g, `${p.name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${t.name}.`);
   }
   // Then mortgage unmortgaged properties (only when the Mortgage rule is on).
   if (!g.mortgageOn) return p.money >= amount;
@@ -320,6 +345,11 @@ function bankruptPlayer(g: GameState, pid: number, creditor: number | null) {
     g.winner = alive[0].id;
     g.turnPhase = "over";
     log(g, `${alive[0].name} wins the game!`);
+  } else if (g.turn === pid) {
+    // The bankrupt player was mid-turn (rent/tax/jail they could not pay):
+    // pass the turn on, or the game would stall with nobody to act.
+    g.pending = null;
+    advanceToNextPlayer(g);
   }
 }
 
@@ -373,6 +403,7 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
       return;
     case "vacation":
       log(g, `${p.name} will spend a turn while on vacation.`);
+      p.skipTurn = true; // Richup: landing on Vacation costs the player's next turn
       withdrawVacationPot(g, pid);
       g.turnPhase = endLandingPhase(g);
       return;
@@ -386,7 +417,10 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
       return;
     }
     case "tax": {
-      const amt = tile.taxAmount ?? 0;
+      // Richup: Earnings Tax is 10% of the player's current cash (whole Taka,
+      // rounded down); Luxury/Premium Tax is a flat ৳75. Both feed the
+      // Vacation pot when Vacation cash is on.
+      const amt = tile.name === "Income Tax" ? Math.floor(p.money * 0.1) : 75;
       if (p.money >= amt) {
         p.money -= amt;
         if (g.vacationCashOn) g.vacationPot += amt;
@@ -543,7 +577,7 @@ function applyCardEffect(g: GameState, pid: number, card: Card) {
     case "moveTo": {
       if (eff.target === "go") { p.pos = 0; p.money += LAND_GO; log(g, `${p.name} advanced to START and collected ${fmt(LAND_GO)}.`); g.turnPhase = endLandingPhase(g); return; }
       if (eff.target === "jail") { p.pos = 10; p.inJail = true; p.jailTurns = 0; g.doubles = 0; log(g, `${p.name} got into prison.`); g.turnPhase = "done"; return; }
-      if (eff.target === "vacation") { p.pos = 20; withdrawVacationPot(g, pid); g.turnPhase = endLandingPhase(g); return; }
+      if (eff.target === "vacation") { p.pos = 20; p.skipTurn = true; log(g, `${p.name} will spend a turn while on vacation.`); withdrawVacationPot(g, pid); g.turnPhase = endLandingPhase(g); return; }
       if (eff.target === "expensive") { const old = p.pos; p.pos = 39; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       if (eff.target === "cheap") { const old = p.pos; p.pos = 1; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       if (eff.target === "nearestTransport") { const dest = nearestKind(g, p.pos, "transport"); const old = p.pos; p.pos = dest; if (dest < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
@@ -582,6 +616,7 @@ export default function Page() {
   const [showRooms, setShowRooms] = useState(false);
   const [bankruptConfirm, setBankruptConfirm] = useState<null | "voluntary" | "pay">(null);
   const [loading, setLoading] = useState(false);
+  const [loadingTip, setLoadingTip] = useState(0);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
   const [rolling, setRolling] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
@@ -591,6 +626,10 @@ export default function Page() {
   const [tradeGiveCash, setTradeGiveCash] = useState(0);
   const [tradeGetCash, setTradeGetCash] = useState(0);
   const [tradeResult, setTradeResult] = useState<string | null>(null);
+  // Set while the human is editing a counter-offer to a bot's trade offer:
+  // the next Send creates a pending tradeOffer back to the bot instead of
+  // applying instantly. resumePhase is restored when the trade resolves.
+  const [negotiating, setNegotiating] = useState<{ from: number; negotiations: number; resumePhase: TurnPhase } | null>(null);
   // Richup-style UI state (visual only — game logic untouched)
   const [chatMessages, setChatMessages] = useState<{ name: string; text: string }[]>([]);
   const [chatInput, setChatInput] = useState("");
@@ -708,13 +747,15 @@ export default function Page() {
       localStorage.setItem("monopoly-appearance", String(appearance));
     } catch { /* storage unavailable */ }
   }
-  /** Entering a room shows Richup's "Loading game..." overlay + tip, briefly. */
+  /** Entering a room shows Richup's "Loading game..." overlay with a rotating
+      tip, long enough (~3.6s) for the tips to actually cycle. */
   function enterLobby(newRoom: boolean) {
     saveIdentity();
     if (newRoom) setRoomCode(makeRoomCode());
     setShowRooms(false);
+    setLoadingTip(0);
     setLoading(true);
-    setTimeout(() => { setScreen("lobby"); setLoading(false); }, 700);
+    setTimeout(() => { setScreen("lobby"); setLoading(false); }, 3600);
   }
   /** The dice button beside the nickname field randomizes the nickname (Richup). */
   function randomNickname() {
@@ -739,8 +780,8 @@ export default function Page() {
     const board = boardMap === "all" ? buildAllDivisionsBoard() : buildBoard(div);
     const boardLabel = boardMap === "all" ? "All Divisions" : div.name;
     const players: Player[] = [
-      { id: 0, name: playerName.trim() || "You", color: APPEARANCE_COLORS[appearance], isBot: false, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, turns: 0 },
-      ...lobbyBots.map((b, i) => ({ id: i + 1, name: b.name, color: b.color, isBot: true, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, turns: 0 })),
+      { id: 0, name: playerName.trim() || "You", color: APPEARANCE_COLORS[appearance], isBot: false, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, skipTurn: false, bankrupt: false, turns: 0 },
+      ...lobbyBots.map((b, i) => ({ id: i + 1, name: b.name, color: b.color, isBot: true, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, skipTurn: false, bankrupt: false, turns: 0 })),
     ];
     const startTurn = randomOrder ? Math.floor(Math.random() * players.length) : 0;
     const seedWorth: Record<number, number[]> = {};
@@ -799,14 +840,7 @@ export default function Page() {
       g.totalTurns += 1;
       g.pending = null;
       g.doubles = 0;
-      let next = (g.turn + 1) % g.players.length;
-      for (let i = 0; i < g.players.length; i++) {
-        if (!g.players[next].bankrupt) break;
-        next = (next + 1) % g.players.length;
-      }
-      g.turn = next;
-      g.botActed = false;
-      g.turnPhase = g.players[next].inJail ? "jailAction" : "needRoll";
+      advanceToNextPlayer(g);
       g.seq += 1;
       return g;
     });
@@ -982,7 +1016,7 @@ export default function Page() {
       if (!prev) return prev;
       const g = clone(prev);
       const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
-      g.pending = { type: "auction", tile: tileId, bid: 0, bidder: null, passed: [], current: active[0] };
+      g.pending = { type: "auction", tile: tileId, bid: 0, bidder: null, passed: [], current: active[0], history: [] };
       g.turnPhase = "await";
       log(g, `Auction started for ${g.board[tileId].name}.`);
       g.seq += 1;
@@ -990,37 +1024,44 @@ export default function Page() {
     });
   }
 
-  function auctionAct(action: "bid10" | "bid50" | "pass") {
+  /** Resolve an auction: the highest bidder buys the property (Richup log
+      wording), or it stays with the bank when nobody bid. */
+  function finishAuction(g: GameState, a: { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] }) {
+    if (a.bidder !== null && a.bid > 0) {
+      const win = g.players[a.bidder];
+      win.money -= a.bid;
+      g.tiles[a.tile].owner = a.bidder;
+      log(g, `${win.name} bought ${g.board[a.tile].name} by auction for ${fmt(a.bid)}.`);
+    } else {
+      log(g, `No bids — ${g.board[a.tile].name} stays with the bank.`);
+    }
+    g.pending = null;
+    g.turnPhase = endLandingPhase(g);
+  }
+
+  function auctionAct(action: "bid2" | "bid10" | "bid100" | "pass") {
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "auction") return prev;
       const g = clone(prev);
-      const a = g.pending as { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number };
+      const a = g.pending as { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] };
       const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
       const bidder = g.players[a.current];
       if (action === "pass") {
         if (!a.passed.includes(a.current)) a.passed.push(a.current);
         log(g, `${bidder.name} passed in the auction.`);
       } else {
-        const inc = action === "bid10" ? 10 : 50;
+        const inc = action === "bid2" ? 2 : action === "bid10" ? 10 : 100;
         const newBid = a.bid + inc;
         if (bidder.money <= newBid) return prev;
         a.bid = newBid;
         a.bidder = a.current;
+        a.history.push({ bidder: a.current, amount: newBid });
         log(g, `${bidder.name} bid ${fmt(newBid)} for ${g.board[a.tile].name}.`);
       }
       // Advance to next player who has not passed and is not the current highest bidder.
       const remaining = active.filter((id) => !a.passed.includes(id) && id !== a.bidder);
       if (remaining.length === 0) {
-        if (a.bidder !== null && a.bid > 0) {
-          const win = g.players[a.bidder];
-          win.money -= a.bid;
-          g.tiles[a.tile].owner = a.bidder;
-          log(g, `${win.name} won the auction for ${g.board[a.tile].name} at ${fmt(a.bid)}.`);
-        } else {
-          log(g, `No bids — ${g.board[a.tile].name} stays with the bank.`);
-        }
-        g.pending = null;
-        g.turnPhase = endLandingPhase(g);
+        finishAuction(g, a);
         g.seq += 1;
         return g;
       }
@@ -1031,6 +1072,19 @@ export default function Page() {
         if (!a.passed.includes(cand) && cand !== a.bidder) { next = cand; break; }
       }
       a.current = next;
+      g.seq += 1;
+      return g;
+    });
+  }
+
+  /** The "Sold in N… 🔨" countdown hit zero: close the auction with the
+      highest bid so far (or no sale when nobody bid). */
+  function auctionTimeout() {
+    setGame((prev) => {
+      if (!prev || prev.pending?.type !== "auction") return prev;
+      const g = clone(prev);
+      const a = g.pending as { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] };
+      finishAuction(g, a);
       g.seq += 1;
       return g;
     });
@@ -1127,9 +1181,10 @@ export default function Page() {
         const maxH = Math.max(...ids.map((id) => g.tiles[id].houses));
         if (s.houses !== maxH) return prev;
       }
+      const wasHotel = s.houses === 5;
       s.houses -= 1;
       g.players[g.turn].money += Math.floor((t.houseCost ?? 0) / 2);
-      log(g, `${g.players[g.turn].name} sold a building on ${t.name} for ${fmt(Math.floor((t.houseCost ?? 0) / 2))}.`);
+      log(g, `${g.players[g.turn].name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${t.name}.`);
       g.seq += 1;
       return g;
     });
@@ -1172,6 +1227,15 @@ export default function Page() {
       s.owner = null;
       g.players[g.turn].money += refund;
       log(g, `${g.players[g.turn].name} sold ${t.name}.`);
+      // Richup: a property sold back to the bank goes straight to auction —
+      // but not while another decision (buy/card/pay) is pending, or the
+      // auction would swallow it.
+      if (g.pending === null && g.auctionOn) {
+        const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
+        g.pending = { type: "auction", tile: tileId, bid: 0, bidder: null, passed: [], current: active[0], history: [] };
+        g.turnPhase = "await";
+        log(g, `Auction started for ${t.name}.`);
+      }
       g.seq += 1;
       return g;
     });
@@ -1187,19 +1251,8 @@ export default function Page() {
     setGame((prev) => {
       if (!prev || prev.winner !== null || prev.players[0].bankrupt) return prev;
       const g = clone(prev);
-      const wasHumanTurn = g.turn === 0;
       g.pending = null;
-      bankruptPlayer(g, 0, null);
-      if (g.winner === null && wasHumanTurn) {
-        let next = (0 + 1) % g.players.length;
-        for (let i = 0; i < g.players.length; i++) {
-          if (!g.players[next].bankrupt) break;
-          next = (next + 1) % g.players.length;
-        }
-        g.turn = next;
-        g.botActed = false;
-        g.turnPhase = g.players[next].inJail ? "jailAction" : "needRoll";
-      }
+      bankruptPlayer(g, 0, null); // advances the turn itself when the human was mid-turn
       g.seq += 1;
       return g;
     });
@@ -1248,12 +1301,76 @@ export default function Page() {
     log(g, `${g.players[to].name} accepted a trade created by ${g.players[from].name}.`);
   }
 
+  /** Build a bot's counter-offer to an offer it just received (offerer's
+      perspective in, bot's perspective out): the bot asks for ~20% more cash
+      or pays ~20% less, or swaps in a different property it owns. Returns
+      null when no sensible counter exists. */
+  function buildBotCounter(g: GameState, botId: number, giveTiles: number[], getTiles: number[], giveCash: number, getCash: number): { giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number } | null {
+    const bot = g.players[botId];
+    const human = g.players[0];
+    // Property swap: offer a different bot-owned, house-free property of
+    // similar value instead of the first one the human asked for.
+    const swapCandidates = g.board.filter((t) => g.tiles[t.id].owner === botId && !getTiles.includes(t.id) && g.tiles[t.id].houses === 0 && (t.price ?? 0) > 0);
+    if (getTiles.length > 0 && swapCandidates.length > 0 && Math.random() < 0.4) {
+      const asked = g.board[getTiles[0]];
+      const best = [...swapCandidates].sort((a, b) => Math.abs((a.price ?? 0) - (asked.price ?? 0)) - Math.abs((b.price ?? 0) - (asked.price ?? 0)))[0];
+      return { giveTiles: [best.id, ...getTiles.slice(1)], getTiles: [...giveTiles], giveCash: getCash, getCash: giveCash };
+    }
+    // Money adjustment: the bot asks for 20% more, or pays 20% less.
+    if (giveCash > 0) {
+      const want = Math.ceil(giveCash * 1.2);
+      if (want <= human.money) return { giveTiles: [...getTiles], getTiles: [...giveTiles], giveCash: getCash, getCash: want };
+    }
+    if (getCash > 0) {
+      return { giveTiles: [...getTiles], getTiles: [...giveTiles], giveCash: Math.floor(getCash * 0.8), getCash: giveCash };
+    }
+    if (human.money >= 50) return { giveTiles: [...getTiles], getTiles: [...giveTiles], giveCash: getCash, getCash: 50 };
+    return null;
+  }
+
   function sendTradeOffer() {
     const g = gameRef.current;
     if (!g) return;
     const botId = tradeTo;
+    // Counter-offer in an ongoing negotiation: it goes to the bot as a pending
+    // trade for them to answer (the bot effect resolves it on their turn).
+    if (negotiating) {
+      const neg = negotiating;
+      setGame((prev) => {
+        if (!prev) return prev;
+        const ng = clone(prev);
+        ng.pending = { type: "tradeOffer", from: 0, to: botId, giveTiles: tradeGive, getTiles: tradeGet, giveCash: tradeGiveCash, getCash: tradeGetCash, negotiations: neg.negotiations, lastNegotiator: 0, botNegotiated: false, resumePhase: neg.resumePhase };
+        ng.turnPhase = "await";
+        log(ng, `${ng.players[0].name} filed a negotiation with ${ng.players[botId].name}.`);
+        ng.seq += 1;
+        return ng;
+      });
+      setTradeResult(`Counter-offer sent to ${g.players[botId].name}.`);
+      setNegotiating(null);
+      setTradeOpen(false);
+      setTradeGive([]); setTradeGet([]); setTradeGiveCash(0); setTradeGetCash(0);
+      return;
+    }
     const ok = evaluateBotTrade(g, botId, tradeGive, tradeGet, tradeGiveCash, tradeGetCash);
     if (!ok) {
+      // The bot may negotiate once with a counter-offer instead of declining.
+      if (Math.random() < 0.45) {
+        const counter = buildBotCounter(g, botId, tradeGive, tradeGet, tradeGiveCash, tradeGetCash);
+        if (counter) {
+          setGame((prev) => {
+            if (!prev) return prev;
+            const ng = clone(prev);
+            ng.pending = { type: "tradeOffer", from: botId, to: 0, giveTiles: counter.giveTiles, getTiles: counter.getTiles, giveCash: counter.giveCash, getCash: counter.getCash, negotiations: 1, lastNegotiator: botId, botNegotiated: true, resumePhase: prev.turnPhase };
+            ng.turnPhase = "await";
+            log(ng, `${ng.players[botId].name} filed a negotiation with ${ng.players[0].name}.`);
+            ng.seq += 1;
+            return ng;
+          });
+          setTradeResult(`${g.players[botId].name} sent a counter-offer — check it!`);
+          setTradeGive([]); setTradeGet([]); setTradeGiveCash(0); setTradeGetCash(0);
+          return;
+        }
+      }
       setTradeResult(`${g.players[botId].name} declined the offer — not a fair deal for them.`);
       return;
     }
@@ -1275,7 +1392,7 @@ export default function Page() {
       const o = prev.pending;
       applyTrade(g, o.from, o.to, o.giveTiles, o.getTiles, o.giveCash, o.getCash);
       g.pending = null;
-      g.turnPhase = "needRoll";
+      g.turnPhase = o.resumePhase ?? "needRoll";
       g.seq += 1;
       return g;
     });
@@ -1287,7 +1404,7 @@ export default function Page() {
       const g = clone(prev);
       log(g, `${g.players[prev.pending.to].name} declined a trade created by ${g.players[prev.pending.from].name}.`);
       g.pending = null;
-      g.turnPhase = "needRoll";
+      g.turnPhase = prev.pending.resumePhase ?? "needRoll";
       g.seq += 1;
       return g;
     });
@@ -1322,13 +1439,30 @@ export default function Page() {
         if (pend.current !== cur.id) return; // waiting on the human
         const t = g.board[pend.tile];
         const maxBid = Math.min(Math.floor((t.price ?? 0) * 1.25), cur.money - 80);
-        if (pend.bid < maxBid && Math.random() < 0.7) auctionAct(Math.random() < 0.5 ? "bid10" : "bid50");
-        else auctionAct("pass");
+        if (pend.bid < maxBid && Math.random() < 0.7) {
+          const r = Math.random();
+          auctionAct(r < 0.55 ? "bid10" : r < 0.8 ? "bid2" : "bid100");
+        } else auctionAct("pass");
         return;
       }
       if (pend.type === "tradeOffer") {
         if (pend.to === cur.id) {
           if (evaluateBotTrade(g, cur.id, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash)) acceptTradeOffer();
+          else if (!pend.botNegotiated && Math.random() < 0.5) {
+            // The bot negotiates once with a counter-offer instead of declining.
+            const counter = buildBotCounter(g, cur.id, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash);
+            if (counter) {
+              setGame((prev) => {
+                if (!prev || prev.pending?.type !== "tradeOffer") return prev;
+                const ng = clone(prev);
+                ng.pending = { type: "tradeOffer", from: cur.id, to: 0, giveTiles: counter.giveTiles, getTiles: counter.getTiles, giveCash: counter.giveCash, getCash: counter.getCash, negotiations: (pend.negotiations ?? 0) + 1, lastNegotiator: cur.id, botNegotiated: true, resumePhase: pend.resumePhase ?? "needRoll" };
+                ng.turnPhase = "await";
+                log(ng, `${cur.name} filed a negotiation with ${ng.players[0].name}.`);
+                ng.seq += 1;
+                return ng;
+              });
+            } else declineTradeOffer();
+          }
           else declineTradeOffer();
         }
         return;
@@ -1379,7 +1513,7 @@ export default function Page() {
             if (!prev) return prev;
             const ng = clone(prev);
             ng.botActed = true;
-            ng.pending = { type: "tradeOffer", from: cur.id, to: 0, giveTiles: [], getTiles: [offer.missing], giveCash: offer.cash, getCash: 0 };
+            ng.pending = { type: "tradeOffer", from: cur.id, to: 0, giveTiles: [], getTiles: [offer.missing], giveCash: offer.cash, getCash: 0, negotiations: 0, lastNegotiator: null, botNegotiated: false, resumePhase: "needRoll" };
             ng.turnPhase = "await";
             log(ng, `${cur.name} created a trade with ${ng.players[0].name}.`);
             ng.seq += 1;
@@ -1404,6 +1538,13 @@ export default function Page() {
     return () => { if (botTimer.current) clearTimeout(botTimer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq, game?.turnPhase]);
+
+  // Loading-screen tips rotate while the overlay is up (Richup).
+  useEffect(() => {
+    if (!loading) return;
+    const t = setInterval(() => setLoadingTip((v) => (v + 1) % LOADING_TIPS.length), 1200);
+    return () => clearInterval(t);
+  }, [loading]);
 
   // Dice: the 3D cube itself shows the tumble, so the shown faces are the real
   // rolled values from the moment the roll starts (set in doRoll/jailRoll);
@@ -1541,8 +1682,8 @@ export default function Page() {
 
   // Lobby preview: the host + bots as players on the chosen board (tokens sit at START).
   const lobbyPlayers: Player[] = [
-    { id: 0, name: playerName.trim() || "You", color: APPEARANCE_COLORS[appearance], isBot: false, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, turns: 0 },
-    ...lobbyBots.map((b, i) => ({ id: i + 1, name: b.name, color: b.color, isBot: true, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, turns: 0 })),
+    { id: 0, name: playerName.trim() || "You", color: APPEARANCE_COLORS[appearance], isBot: false, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, skipTurn: false, bankrupt: false, turns: 0 },
+    ...lobbyBots.map((b, i) => ({ id: i + 1, name: b.name, color: b.color, isBot: true, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, skipTurn: false, bankrupt: false, turns: 0 })),
   ];
   const lobbyBoard = boardMap === "all" ? buildAllDivisionsBoard() : buildBoard(getDivision(divisionId));
   const lobbyView = {
@@ -1646,7 +1787,7 @@ export default function Page() {
               // the text shrinks in proportion on smaller boards instead of spilling out.
               const namePx = isVertical ? Math.max(7, Math.min(11, 90 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 11 ? 10.5 : 12;
               const nameFont = `${(namePx / 7.8).toFixed(2)}cqw`;
-              const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.taxAmount !== undefined ? fmt(tile.taxAmount) : null;
+              const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? "10%" : fmt(75)) : null;
               // Richup puts the price pill on the OUTER edge (top edge for the
               // top row, right edge for the right column...), offset to one side.
               const pillStyle: React.CSSProperties =
@@ -1854,11 +1995,11 @@ export default function Page() {
           <span>🎲</span><span>🏠</span><span>✈️</span><span>🃏</span><span>💰</span><span>🏨</span>
         </div>
 
-        {/* Loading overlay — Richup's "Loading game..." + tip while entering a room. */}
+        {/* Loading overlay — Richup's "Loading game..." + rotating tip while entering a room. */}
         {loading && (
           <div style={{ position: "fixed", inset: 0, background: "#130f1d", zIndex: 90, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16 }}>
             <div style={{ fontSize: 17, fontWeight: 800, color: "#fff" }}>Loading game...</div>
-            <div style={{ fontSize: 13, color: "#9aa3c7" }}>💡 Tip&nbsp;&nbsp;Monopoly Bangladesh is better on desktop PCs and laptops</div>
+            <div key={loadingTip} style={{ fontSize: 13, color: "#9aa3c7" }}>💡 Tip&nbsp;&nbsp;{LOADING_TIPS[loadingTip]}</div>
           </div>
         )}
       </div>
@@ -2288,19 +2429,17 @@ export default function Page() {
                 <Die value={diceShow[1]} rolling={rolling} variant={2} />
               </div>
               {/* Buy under the dice (Richup): after landing on an unowned property the
-                  human buys from here — purple "Buy for ৳X", plus blue "Roll again"
-                  on doubles (the property goes to auction first, then you roll again). */}
+                  human buys from here — purple "Buy for ৳X", plus a grey "Auction"
+                  button when auctions are on (End Turn stays hidden until the
+                  Buy/Auction decision is made). On doubles the blue "Roll again"
+                  button appears after the decision, not beside Buy. */}
               {game.winner === null && humanTurn && pending?.type === "buy" && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center", marginTop: 6 }}>
                   <button onClick={buyCurrent} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ minWidth: 150, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff" }}>
                     🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
                   </button>
                   {game.auctionOn ? (
-                    game.doubles > 0 ? (
-                      <button onClick={() => startAuction(pending.tile)} title="The property goes to auction, then you roll again" style={{ minWidth: 120, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#2f7bff", color: "#fff" }}>Roll again</button>
-                    ) : (
-                      <button onClick={() => startAuction(pending.tile)} style={{ padding: "12px 14px", fontSize: 13, fontWeight: 700, borderRadius: 8, border: "1px solid #7c5cff", background: "transparent", color: "#c9bfff" }}>Decline — Auction</button>
-                    )
+                    <button onClick={() => startAuction(pending.tile)} title="Send this property to auction" style={{ padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#55556e", color: "#fff" }}>🔨 Auction</button>
                   ) : (
                     <button onClick={declineBuy} title="The property stays unowned" style={{ padding: "12px 14px", fontSize: 13, fontWeight: 700, borderRadius: 8, border: "1px solid #7c5cff", background: "transparent", color: "#c9bfff" }}>Decline</button>
                   )}
@@ -2313,13 +2452,14 @@ export default function Page() {
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "done" && (
                 <div style={{ position: "relative", marginTop: 6 }}>
-                  {negTip && (
+                  {(negTip || current.money < 0) && (
                     <div style={{ position: "absolute", bottom: "calc(100% + 12px)", left: "50%", transform: "translateX(-50%)", width: 280, maxWidth: "80vw", background: "#fff", color: "#111827", fontSize: 13, lineHeight: 1.5, padding: "10px 12px", borderRadius: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 5, textAlign: "left" }}>
                       You can&apos;t end your turn with a negative amount of money. Sell properties or trade with other players.
                       <span style={{ position: "absolute", bottom: -6, left: "50%", marginLeft: -6, width: 12, height: 12, background: "#fff", transform: "rotate(45deg)" }} />
                     </div>
                   )}
-                  <button onClick={tryEndTurn} style={{ minWidth: 150, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff" }}>✓ End Turn</button>
+                  {/* Richup: End Turn is disabled (greyed out) while the balance is negative. */}
+                  <button onClick={tryEndTurn} disabled={current.money < 0} title={current.money < 0 ? "You can't end your turn with a negative amount of money. Sell properties or trade with other players." : undefined} style={{ minWidth: 150, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "#7c5cff", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>✓ End Turn</button>
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "jailAction" && current.inJail && (
@@ -2385,7 +2525,7 @@ export default function Page() {
                       <div style={{ marginTop: 14 }}>
                         {selTile.kind === "place" && (
                           <div style={{ display: "flex", gap: 8 }}>
-                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>− Sell</button>
+                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} title={selState.houses > 0 ? `Downgrade to rent for ${fmt(selTile.rentLevels![selState.houses - 1])}` : "No buildings to downgrade"} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>− Downgrade</button>
                             <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
                           </div>
                         )}
@@ -2425,6 +2565,13 @@ export default function Page() {
               <div style={{ fontSize: 13, lineHeight: 1.5, color: "#e6e9ff", marginTop: 2 }}>{cardBanner.text}</div>
             </div>
           )}
+          {/* Negotiation banner — shown in the centre of the board while a
+              trade negotiation is open (Richup: "X is negotiating a trade…"). */}
+          {pending?.type === "tradeOffer" && (pending.negotiations ?? 0) > 0 && (
+            <div style={{ position: "absolute", left: "50%", top: "50%", transform: "translate(-50%, -50%)", zIndex: 25, background: "rgba(20,20,46,0.94)", border: "1px solid #7c5cff", borderRadius: 10, padding: "10px 16px", color: "#fff", fontSize: 14, fontWeight: 700, whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
+              {game.players[pending.lastNegotiator ?? pending.from].name} is negotiating a trade…
+            </div>
+          )}
           </div>
           <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{game.boardMap === "all" ? "All Divisions" : `${div.name} Division`} · {div.tagline} · Click any tile to see its deed</div>
         </div>
@@ -2457,7 +2604,7 @@ export default function Page() {
                     {p.inJail && <div style={{ fontSize: 11, color: "#9aa3c7" }}>In Jail</div>}
                   </div>
                   <div style={{ position: "relative", textAlign: "right" }}>
-                    <span style={{ fontWeight: 800, fontSize: 15, color: p.bankrupt ? "#6f78a8" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
+                    <span style={{ fontWeight: 800, fontSize: 15, color: p.bankrupt ? "#6f78a8" : p.money < 0 ? "#ff5f5f" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
                     {d && (
                       <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, bottom: "calc(100% + 2px)", fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#ff5f5f", whiteSpace: "nowrap" }}>
                         {d.amount >= 0 ? `+${d.amount}` : `${d.amount}`}
@@ -2566,26 +2713,31 @@ export default function Page() {
         </Modal>
       )}
 
-      {/* Auction modal */}
+      {/* Auction modal: bid history (newest first), a green progress bar, a
+          "Sold in N… 🔨" countdown that resets on every bid, and +৳2 / +৳10 /
+          +৳100 bid buttons showing the resulting bid (disabled when the
+          bidder cannot afford it). */}
       {pending?.type === "auction" && (
-        <Modal title={`Auction — ${game.board[pending.tile].name}`}>
-          <p style={{ fontSize: 15 }}>Current bid: <b>{fmt(pending.bid)}</b>{pending.bidder !== null ? ` by ${game.players[pending.bidder].name}` : " (no bids yet)"}</p>
-          <p style={{ color: "#9aa3c7", fontSize: 13 }}>Now bidding: <b style={{ color: "#fff" }}>{game.players[pending.current].name}</b> · Your money: {fmt(game.players[0].money)}</p>
-          {pending.current === 0 ? (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button onClick={() => auctionAct("bid10")} disabled={game.players[0].money <= pending.bid + 10} style={btnPurple}>Bid +৳10</button>
-              <button onClick={() => auctionAct("bid50")} disabled={game.players[0].money <= pending.bid + 50} style={btnPurple}>Bid +৳50</button>
-              <button onClick={() => auctionAct("pass")} style={btnGhost}>Pass</button>
-            </div>
-          ) : (
-            <p style={{ color: "#9aa3c7" }}>Waiting for {game.players[pending.current].name} to bid or pass…</p>
-          )}
-        </Modal>
+        <AuctionModal
+          game={game}
+          auction={pending}
+          isMyTurn={pending.current === 0}
+          onBid={(a) => auctionAct(a)}
+          onTimeout={auctionTimeout}
+        />
       )}
 
-      {/* Trade offer from a bot — "View trade" style */}
-      {pending?.type === "tradeOffer" && pending.to === 0 && (
-        <TradeModal title="View trade" onClose={declineTradeOffer} onChat={() => showToast("Trading chat is only for online games.")}>
+      {/* Trade offer from a bot — "View trade" style. Hidden while the
+          counter-offer editor is open (Negotiate), so the two modals never
+          overlap; closing the editor without sending brings it back. */}
+      {pending?.type === "tradeOffer" && pending.to === 0 && !tradeOpen && (() => {
+        const stale = pending.giveTiles.some((id) => game.tiles[id].owner !== pending.from) ||
+          pending.getTiles.some((id) => game.tiles[id].owner !== pending.to);
+        const staleOwner = pending.giveTiles.some((id) => game.tiles[id].owner !== pending.from)
+          ? game.players[pending.from].name
+          : game.players[pending.to].name;
+        return (
+        <TradeModal title={`View trade${(pending.negotiations ?? 0) > 0 ? ` (negotiation #${pending.negotiations})` : ""}`} onClose={declineTradeOffer} onChat={() => showToast("Trading chat is only for online games.")}>
           <TradeSides
             leftName={game.players[pending.from].name}
             leftColor={game.players[pending.from].color}
@@ -2598,16 +2750,40 @@ export default function Page() {
             rightMax={game.players[pending.to].money}
             rightTiles={pending.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses }))}
           />
+          {stale && (
+            <p style={{ fontSize: 13, color: "#ff5f5f", fontWeight: 700, textAlign: "center", marginTop: 12 }}>
+              This trade cannot be made. {staleOwner} does not own all selected properties.
+            </p>
+          )}
           <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
-            <button onClick={acceptTradeOffer} style={{ ...btnPurple, flex: 1 }}>Accept</button>
-            <button onClick={declineTradeOffer} style={{ ...btnPurple, flex: 1 }}>× Delete trade</button>
+            <button onClick={acceptTradeOffer} disabled={stale} style={{ ...btnPurple, flex: 1, opacity: stale ? 0.45 : 1 }}>Confirm</button>
+            <button
+              onClick={() => {
+                // Counter-offer editor, prefilled with the offer's terms swapped:
+                // you give what they asked for, you get what they offered.
+                setTradeTo(pending.from);
+                setTradeGive([...pending.getTiles]);
+                setTradeGet([...pending.giveTiles]);
+                setTradeGiveCash(pending.getCash);
+                setTradeGetCash(pending.giveCash);
+                setNegotiating({ from: pending.from, negotiations: (pending.negotiations ?? 0) + 1, resumePhase: pending.resumePhase ?? "needRoll" });
+                setTradeResult(null);
+                setTradeOpen(true);
+              }}
+              disabled={stale}
+              title="Send a counter-offer"
+              style={{ ...btnPurple, flex: 1, background: "#55556e", opacity: stale ? 0.45 : 1 }}
+            >Negotiate</button>
+            <button onClick={declineTradeOffer} style={{ ...btnPurple, flex: 1, background: "#e05252" }}>Decline</button>
           </div>
         </TradeModal>
-      )}
+        );
+      })()}
 
-      {/* Human-initiated trade modal */}
+      {/* Human-initiated trade modal (also the counter-offer editor when
+          negotiating a bot's offer) */}
       {tradeOpen && (
-        <TradeModal title="Create trade" onClose={() => setTradeOpen(false)} onChat={() => showToast("Trading chat is only for online games.")}>
+        <TradeModal title={negotiating ? `Counter-offer to ${game.players[negotiating.from]?.name ?? ""}` : "Create trade"} onClose={() => { setTradeOpen(false); setNegotiating(null); }} onChat={() => showToast("Trading chat is only for online games.")}>
           <label style={{ fontSize: 13, color: "#9aa3c7" }}>Trade with
             <select value={tradeTo} onChange={(e) => { setTradeTo(Number(e.target.value)); setTradeGet([]); setTradeGetCash(0); }} style={{ marginLeft: 8, padding: 8, borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e" }}>
               {game.players.filter((p) => p.isBot && !p.bankrupt).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -2639,7 +2815,7 @@ export default function Page() {
             <button
               onClick={sendTradeOffer}
               style={btnPurple}
-            >✈ Send trade</button>
+            >{negotiating ? "✈ Send counter-offer" : "✈ Send trade"}</button>
             <button onClick={() => setTradeOpen(false)} style={btnGhost}>Close</button>
           </div>
         </TradeModal>
@@ -2682,9 +2858,13 @@ export default function Page() {
                 <button onClick={() => { setSelectedTile(null); startGame(); }} style={{ ...btnPurple, flex: 1, padding: 12, whiteSpace: "nowrap" }}>↻ Another game</button>
                 <button onClick={() => { setGame(null); setSelectedTile(null); setDisplayPos({}); setScreen("lobby"); }} style={{ ...btnPurple, flex: 1, padding: 12, whiteSpace: "nowrap" }}>✕ Back to lobby</button>
               </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 14 }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
                 <span style={{ fontSize: 13, color: "#9aa3c7" }}>Share with friends</span>
                 <button onClick={copyLink} style={{ padding: "7px 12px", borderRadius: 8, border: "none", background: "#14142e", color: "#eef1f8", fontWeight: 700, fontSize: 12 }}>{copied ? "Copied!" : "Copy link"}</button>
+                <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(liveUrl)}`} target="_blank" rel="noreferrer" style={{ padding: "7px 12px", borderRadius: 8, background: "#1877f2", color: "#fff", fontWeight: 700, fontSize: 12, textDecoration: "none" }}>Facebook</a>
+                <a href={`https://twitter.com/intent/tweet?url=${encodeURIComponent(liveUrl)}&text=${encodeURIComponent("Play Monopoly Bangladesh — build your Dhaka empire!")}`} target="_blank" rel="noreferrer" style={{ padding: "7px 12px", borderRadius: 8, background: "#000", color: "#fff", fontWeight: 700, fontSize: 12, textDecoration: "none", border: "1px solid #2c2c5e" }}>X</a>
+                <a href={`https://wa.me/?text=${encodeURIComponent(`Play Monopoly Bangladesh with me! ${liveUrl}`)}`} target="_blank" rel="noreferrer" style={{ padding: "7px 12px", borderRadius: 8, background: "#25d366", color: "#fff", fontWeight: 700, fontSize: 12, textDecoration: "none" }}>WhatsApp</a>
+                <a href={`https://t.me/share/url?url=${encodeURIComponent(liveUrl)}&text=${encodeURIComponent("Play Monopoly Bangladesh — build your Dhaka empire!")}`} target="_blank" rel="noreferrer" style={{ padding: "7px 12px", borderRadius: 8, background: "#229ed9", color: "#fff", fontWeight: 700, fontSize: 12, textDecoration: "none" }}>Telegram</a>
               </div>
               <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginTop: 18, marginBottom: 8 }}>Game statistics</div>
               {[...game.players].sort((a, b) => b.money - a.money).map((p) => {
@@ -2698,7 +2878,7 @@ export default function Page() {
                     <span style={{ flex: 1, minWidth: 0, height: 10, borderRadius: 5, background: "#14142e", overflow: "hidden" }}>
                       <span style={{ display: "block", height: "100%", width: `${Math.max(4, (p.money / maxMoney) * 100)}%`, background: p.color, borderRadius: 5 }} />
                     </span>
-                    <span style={{ whiteSpace: "nowrap" }}>{fmt(p.money)} · {p.turns ?? 0} turns</span>
+                    <span style={{ whiteSpace: "nowrap", color: p.money < 0 ? "#ff5f5f" : undefined }}>{fmt(p.money)} · {p.turns ?? 0} turns</span>
                     {showAllStats && <span style={{ whiteSpace: "nowrap", color: "#9aa3c7" }}>{props.length} props · {houses} bldg</span>}
                   </div>
                 );
@@ -2725,6 +2905,76 @@ export default function Page() {
 
 const btnPurple: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700 };
 const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "1px solid #7c5cff", background: "transparent", color: "#c9bfff", fontWeight: 700 };
+
+/** Auction modal (Richup): bid history newest-first, a green progress bar,
+    and a "Sold in N… 🔨" countdown that resets on every bid. The parent
+    restarts the countdown whenever the history grows (i.e. on a new bid). */
+function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout }: {
+  game: GameState;
+  auction: { tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] };
+  isMyTurn: boolean;
+  onBid: (a: "bid2" | "bid10" | "bid100" | "pass") => void;
+  onTimeout: () => void;
+}) {
+  const [left, setLeft] = useState(AUCTION_COUNTDOWN);
+  const lastHistory = auction.history.length;
+  useEffect(() => { setLeft(AUCTION_COUNTDOWN); }, [lastHistory]);
+  useEffect(() => {
+    if (left <= 0) { onTimeout(); return; }
+    const t = setTimeout(() => setLeft((v) => v - 1), 1000);
+    return () => clearTimeout(t);
+  }, [left, onTimeout]);
+  const myMoney = game.players[0].money;
+  const bids: { inc: 2 | 10 | 100; label: string }[] = [
+    { inc: 2, label: "+৳2" },
+    { inc: 10, label: "+৳10" },
+    { inc: 100, label: "+৳100" },
+  ];
+  return (
+    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`}>
+      <p style={{ fontSize: 15, textAlign: "center" }}>
+        Current bid: <b style={{ color: "#f6c90e" }}>{fmt(auction.bid)}</b>
+        {auction.bidder !== null ? ` by ${game.players[auction.bidder].name}` : " (no bids yet)"}
+      </p>
+      <p style={{ textAlign: "center", color: "#9aa3c7", fontSize: 13, marginTop: 2 }}>
+        Now bidding: <b style={{ color: "#fff" }}>{game.players[auction.current].name}</b> · Your money: {fmt(myMoney)}
+      </p>
+      <p style={{ textAlign: "center", fontSize: 14, fontWeight: 800, color: "#7dff9a", marginTop: 8 }}>
+        Sold in {left}… 🔨
+      </p>
+      <div style={{ height: 8, borderRadius: 999, background: "#2b2b57", overflow: "hidden", margin: "6px 0 12px" }}>
+        <div style={{ height: "100%", width: `${(left / AUCTION_COUNTDOWN) * 100}%`, background: "#2ecc71", borderRadius: 999 }} />
+      </div>
+      {auction.history.length > 0 && (
+        <div style={{ maxHeight: 110, overflowY: "auto", marginBottom: 12, border: "1px solid #2b2b57", borderRadius: 8, padding: "6px 10px" }}>
+          {[...auction.history].reverse().map((h, i) => (
+            <div key={`${h.bidder}-${h.amount}-${i}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 13, padding: "2px 0", color: i === 0 ? "#fff" : "#9aa3c7" }}>
+              <span>{game.players[h.bidder].name}</span>
+              <b>{fmt(h.amount)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      {isMyTurn ? (
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+          {bids.map((b) => (
+            <button
+              key={b.inc}
+              onClick={() => onBid(`bid${b.inc}` as "bid2" | "bid10" | "bid100")}
+              disabled={myMoney <= auction.bid + b.inc}
+              style={{ padding: "10px 14px", background: "#2f7bff", color: "#fff", border: "none", borderRadius: 8, fontWeight: 800, opacity: myMoney <= auction.bid + b.inc ? 0.45 : 1 }}
+            >
+              {b.label} ({fmt(auction.bid + b.inc)})
+            </button>
+          ))}
+          <button onClick={() => onBid("pass")} style={{ padding: "10px 14px", background: "#55556e", color: "#fff", border: "none", borderRadius: 8, fontWeight: 800 }}>Pass</button>
+        </div>
+      ) : (
+        <p style={{ textAlign: "center", color: "#9aa3c7" }}>Waiting for {game.players[auction.current].name} to bid or pass…</p>
+      )}
+    </Modal>
+  );
+}
 
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
   return (
