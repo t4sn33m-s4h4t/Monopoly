@@ -13,22 +13,35 @@ a { color: #7c5cff; }
 ::-webkit-scrollbar-thumb { background: #3a3a6e; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-@keyframes diceTumble {
-  0% { transform: perspective(520px) rotateX(-32deg) rotateY(24deg) rotate(-18deg); }
-  20% { transform: perspective(520px) rotateX(28deg) rotateY(-32deg) rotate(16deg); }
-  40% { transform: perspective(520px) rotateX(-24deg) rotateY(38deg) rotate(-12deg); }
-  60% { transform: perspective(520px) rotateX(34deg) rotateY(-18deg) rotate(20deg); }
-  80% { transform: perspective(520px) rotateX(-14deg) rotateY(22deg) rotate(-8deg); }
-  100% { transform: perspective(520px) rotateX(0deg) rotateY(0deg) rotate(0deg); }
+/* Real 3D dice: the cube flips with several full spins on X and Y (amounts come
+   from --sx/--sy/--tx/--ty set on the cube) plus a hop in the air, ~4s, easing
+   out to land exactly on the rolled face. Die 1 and die 2 spin differently. */
+@keyframes dieFlip1 {
+  0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
+  18% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.28)) rotateY(calc(var(--sy) + var(--ty) * 0.3)) translateY(-30px); }
+  38% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.52)) rotateY(calc(var(--sy) + var(--ty) * 0.55)) translateY(-12px); }
+  58% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.74)) rotateY(calc(var(--sy) + var(--ty) * 0.78)) translateY(-26px); }
+  80% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.92)) rotateY(calc(var(--sy) + var(--ty) * 0.93)) translateY(-5px); }
+  100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
-@keyframes diceTumble2 {
-  0% { transform: perspective(520px) rotateX(30deg) rotateY(-26deg) rotate(16deg); }
-  20% { transform: perspective(520px) rotateX(-28deg) rotateY(30deg) rotate(-14deg); }
-  40% { transform: perspective(520px) rotateX(22deg) rotateY(-36deg) rotate(12deg); }
-  60% { transform: perspective(520px) rotateX(-32deg) rotateY(16deg) rotate(-18deg); }
-  80% { transform: perspective(520px) rotateX(16deg) rotateY(-20deg) rotate(8deg); }
-  100% { transform: perspective(520px) rotateX(0deg) rotateY(0deg) rotate(0deg); }
+@keyframes dieFlip2 {
+  0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
+  22% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.34)) rotateY(calc(var(--sy) + var(--ty) * 0.24)) translateY(-24px); }
+  44% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.58)) rotateY(calc(var(--sy) + var(--ty) * 0.5)) translateY(-10px); }
+  64% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.8)) rotateY(calc(var(--sy) + var(--ty) * 0.74)) translateY(-20px); }
+  84% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.94)) rotateY(calc(var(--sy) + var(--ty) * 0.9)) translateY(-4px); }
+  100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
+.die-flip1 { animation: dieFlip1 4s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 4s cubic-bezier(.2,.55,.25,1) both; }
+/* Ground shadow under a die: shrinks and fades while the die is in the air. */
+@keyframes dieShadow {
+  0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.55; }
+  25% { transform: translateX(-50%) scale(0.72); opacity: 0.28; }
+  55% { transform: translateX(-50%) scale(0.82); opacity: 0.36; }
+  80% { transform: translateX(-50%) scale(0.93); opacity: 0.46; }
+}
+.die-shadow { animation: dieShadow 4s cubic-bezier(.2,.55,.25,1) both; }
 @keyframes popIn {
   0% { transform: scale(0.96); }
   60% { transform: scale(1.01); }
@@ -55,8 +68,8 @@ a { color: #7c5cff; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.dice-tumble { animation: diceTumble 4s ease-in-out; }
-.dice-tumble2 { animation: diceTumble2 4s ease-in-out; }
+.die-flip1 { animation: dieFlip1 4s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 4s cubic-bezier(.2,.55,.25,1) both; }
 .modal-pop { animation: popIn 0.14s ease-out; }
 .house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
 .tile-glow { animation: tileGlow 2s ease-out forwards; background-color: #a8ff3e !important; }

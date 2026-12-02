@@ -584,6 +584,7 @@ export default function Page() {
     if (!g || rolling || g.turnPhase !== "needRoll" || g.winner !== null) return;
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
+    setDiceShow([d1, d2]);
     setRolling(true);
     setTimeout(() => {
       setGame((prev) => {
@@ -601,6 +602,7 @@ export default function Page() {
     if (!g || rolling || g.turnPhase !== "jailAction") return;
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
+    setDiceShow([d1, d2]);
     setRolling(true);
     setTimeout(() => {
       setGame((prev) => {
@@ -1061,13 +1063,11 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq, game?.turnPhase]);
 
-  // Dice: while rolling, cycle faces slowly (~900ms) for the ~4s in-place tumble; settle on game.dice when done.
+  // Dice: the 3D cube itself shows the tumble, so the shown faces are the real
+  // rolled values from the moment the roll starts (set in doRoll/jailRoll);
+  // when not rolling, keep them in sync with the game state.
   useEffect(() => {
-    if (!rolling) { if (game) setDiceShow(game.dice); return; }
-    const iv = setInterval(() => {
-      setDiceShow([1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)]);
-    }, 900);
-    return () => clearInterval(iv);
+    if (!rolling && game) setDiceShow(game.dice);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolling]);
 
@@ -1233,10 +1233,6 @@ export default function Page() {
   const selTile = selectedTile !== null ? game.board[selectedTile] : null;
   const selState = selectedTile !== null ? game.tiles[selectedTile] : null;
   const myProps = game.board.filter((t) => game.tiles[t.id].owner === 0);
-  const discColor: Record<string, string> = {
-    dhaka: "#1fb25a", chattogram: "#2563eb", khulna: "#0d9488", rajshahi: "#dc2626",
-    barishal: "#0891b2", sylhet: "#16a34a", rangpur: "#7c3aed", mymensingh: "#ea580c",
-  };
   const liveUrl = "https://monopoly-theta-nine.vercel.app";
   const voteTarget = game.players.find((p) => p.isBot && !p.bankrupt && p.id === game.turn) ?? game.players.find((p) => p.isBot && !p.bankrupt) ?? null;
   function copyLink() {
@@ -1245,11 +1241,20 @@ export default function Page() {
     setTimeout(() => setCopied(false), 2000);
   }
 
-  /** Short tile name for the board (full name stays in the deed modal). */
+  /** Short tile name for the board (full name stays in the deed panel). Long place
+      names get a short display form so they fit inside the tile. */
+  const TILE_SHORT: Record<string, string> = {
+    "Shahjalal Uposhohor": "Shahjalal",
+    "Mymensingh Sadar": "Mymensingh",
+    "Chattogram Port": "Ctg Port",
+    "Chapainawabganj": "Nawabganj",
+    "Kantajew Temple": "Kantajew",
+    "Rangpur Sadar": "Rangpur",
+  };
   function tileShortName(tile: Tile): string {
     if (tile.kind === "transport") return tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
     if (tile.kind === "utility") return tile.name.replace(" Electricity", "");
-    return tile.name;
+    return TILE_SHORT[tile.name] ?? tile.name;
   }
   function tileSide(tileId: number): "top" | "bottom" | "left" | "right" | "corner" {
     const pos = boardPos(tileId);
@@ -1275,10 +1280,10 @@ export default function Page() {
   function discPos(tileId: number): React.CSSProperties {
     // Flag disc straddles the tile's INNER edge, offset to the right/bottom side.
     const pos = boardPos(tileId);
-    if (pos.row === 11) return { top: -11, right: 2 };
-    if (pos.row === 1) return { bottom: -11, right: 2 };
-    if (pos.col === 1) return { right: -11, bottom: 2 };
-    return { left: -11, bottom: 2 };
+    if (pos.row === 11) return { top: "-1.41cqw", right: "0.26cqw" };
+    if (pos.row === 1) return { bottom: "-1.41cqw", right: "0.26cqw" };
+    if (pos.col === 1) return { right: "-1.41cqw", bottom: "0.26cqw" };
+    return { left: "-1.41cqw", bottom: "0.26cqw" };
   }
 
   return (
@@ -1297,6 +1302,9 @@ export default function Page() {
           .rich-right { order: 2; width: 100%; }
           .rich-left { order: 3; width: 100%; }
           .board { grid-template-columns: 52px repeat(9, minmax(0, 1fr)) 52px; grid-template-rows: 52px repeat(9, minmax(0, 1fr)) 52px; }
+          /* Small screens: the centre cell is short, so shrink the dice and show fewer log lines instead of clipping them. */
+          .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -36px; }
+          .centre-log .log-line:nth-child(n+4) { display: none; }
         }
       `}</style>
 
@@ -1365,12 +1373,13 @@ export default function Page() {
         <div className="rich-centre">
           {/* Card banner: blue-to-purple gradient, top-centre of the board, ~3.5s */}
           {cardBanner && (
-            <div key={cardBanner.key} className="card-banner-pop" style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", zIndex: 30, width: 440, maxWidth: "92%", background: "linear-gradient(90deg, #2f7bff, #7c5cff)", borderRadius: 12, padding: "12px 18px", textAlign: "center", color: "#fff", boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
+            <div key={cardBanner.key} className="card-banner-pop" style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", zIndex: 30, width: 440, maxWidth: "92%", background: "linear-gradient(90deg, #2f7bff, #7c5cff)", borderRadius: 12, padding: "12px 18px", textAlign: "center", color: "#fff", boxShadow: "0 8px 24px rgba(0,0,0,0.55)", overflowWrap: "break-word" }}>
               <div style={{ fontSize: 11, letterSpacing: 3, fontWeight: 800, opacity: 0.9 }}>{cardBanner.deck === "treasure" ? "TREASURE CARD" : "SURPRISE CARD"}</div>
               <div style={{ fontSize: 17, fontWeight: 800, marginTop: 2 }}>{cardBanner.title}</div>
               <div style={{ fontSize: 13, lineHeight: 1.5, color: "#e6e9ff", marginTop: 2 }}>{cardBanner.text}</div>
             </div>
           )}
+          <div style={{ position: "relative", width: "100%", maxWidth: 780, containerType: "inline-size" }}>
           <div className="board">
             {game.board.map((tile) => {
               const pos = boardPos(tile.id);
@@ -1389,18 +1398,21 @@ export default function Page() {
                 tile.kind === "vacation" ? { bottom: 0, left: 0, right: 0, height: "25%", borderRadius: "0 0 6px 6px" } : {};
               const isVertical = side === "left" || side === "right";
               const shortName = tileShortName(tile);
-              const nameFont = isVertical ? Math.max(7, Math.min(11, 98 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 13 ? 10.5 : 12;
+              // Fluid type: the board is 780px at most, so 1cqw = 7.8px there and
+              // the text shrinks in proportion on smaller boards instead of spilling out.
+              const namePx = isVertical ? Math.max(7, Math.min(11, 98 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 13 ? 10.5 : 12;
+              const nameFont = `${(namePx / 7.8).toFixed(2)}cqw`;
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.taxAmount !== undefined ? fmt(tile.taxAmount) : null;
               const pillStyle: React.CSSProperties =
-                side === "top" ? { bottom: 3, left: "50%", transform: "translateX(-50%)" } :
-                side === "bottom" ? { top: 3, left: "50%", transform: "translateX(-50%)" } :
-                side === "left" ? { right: 3, top: "50%", transform: "translateY(-50%)" } :
-                { left: 3, top: "50%", transform: "translateY(-50%)" };
+                side === "top" ? { bottom: "0.4cqw", left: "50%", transform: "translateX(-50%)" } :
+                side === "bottom" ? { top: "0.4cqw", left: "50%", transform: "translateX(-50%)" } :
+                side === "left" ? { right: "0.4cqw", top: "50%", transform: "translateY(-50%)" } :
+                { left: "0.4cqw", top: "50%", transform: "translateY(-50%)" };
               const namePad: React.CSSProperties =
-                side === "top" ? { padding: "20px 3px 20px" } :
-                side === "bottom" ? { padding: "20px 3px 20px" } :
-                side === "left" ? { padding: "3px 40px 3px 20px" } :
-                { padding: "3px 20px 3px 40px" };
+                side === "top" ? { padding: "2.6cqw 0.4cqw 2.6cqw" } :
+                side === "bottom" ? { padding: "2.6cqw 0.4cqw 2.6cqw" } :
+                side === "left" ? { padding: "0.4cqw 5.1cqw 0.4cqw 2.6cqw" } :
+                { padding: "0.4cqw 2.6cqw 0.4cqw 5.1cqw" };
               return (
                 <div
                   key={tile.id}
@@ -1413,76 +1425,78 @@ export default function Page() {
                     <div style={{ position: "absolute", background: barColor, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", ...(isVertical ? { flexDirection: "column" as const } : {}), ...barStyle }}>
                       {st.houses > 0 && (
                         <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 2, ...(isVertical ? { flexDirection: "column" as const, gap: 0 } : {}) }}>
-                          {st.houses === 5 ? <HotelGlyph size={11} /> : (<><HouseGlyph size={10} /><span style={{ color: "#fff", fontSize: 9, fontWeight: 800 }}>×{st.houses}</span></>)}
+                          {st.houses === 5 ? <HotelGlyph size="1.41cqw" /> : (<><HouseGlyph size="1.28cqw" /><span style={{ color: "#fff", fontSize: "1.15cqw", fontWeight: 800 }}>×{st.houses}</span></>)}
                         </span>
                       )}
                     </div>
                   )}
                   {tile.kind === "go" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: 17, letterSpacing: 1 }}>START</div>
-                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: 15, lineHeight: 1 }}>&gt;&gt;</div>
+                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: "2.18cqw", letterSpacing: 1 }}>START</div>
+                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: "1.92cqw", lineHeight: 1 }}>&gt;&gt;</div>
                     </div>
                   )}
                   {tile.kind === "jail" && (
-                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: 2 }}>
-                      <div style={{ fontSize: 9, color: "#9aa3c7", fontWeight: 700 }}>Passing by</div>
-                      <JailBars size={26} />
-                      <div style={{ fontSize: 10, fontWeight: 800, color: "#fff" }}>In Prison</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: "0.26cqw" }}>
+                      <div style={{ fontSize: "1.15cqw", color: "#9aa3c7", fontWeight: 700 }}>Passing by</div>
+                      <JailBars size="3.33cqw" />
+                      <div style={{ fontSize: "1.28cqw", fontWeight: 800, color: "#fff" }}>In Prison</div>
                     </div>
                   )}
                   {tile.kind === "vacation" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2 }}>
-                      <PalmGlyph size={30} />
-                      <div style={{ fontSize: 11, fontWeight: 800, color: "#fff" }}>Vacation</div>
+                      <PalmGlyph size="3.85cqw" />
+                      <div style={{ fontSize: "1.41cqw", fontWeight: 800, color: "#fff" }}>Vacation</div>
                     </div>
                   )}
                   {tile.kind === "gotojail" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, zIndex: 2 }}>
-                      <SkullGlyph size={28} />
-                      <div style={{ fontSize: 11, fontWeight: 800, color: "#fff" }}>Go to jail</div>
+                      <SkullGlyph size="3.59cqw" />
+                      <div style={{ fontSize: "1.41cqw", fontWeight: 800, color: "#fff" }}>Go to jail</div>
                     </div>
                   )}
                   {tile.kind === "treasure" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, zIndex: 2 }}>
-                      <ChestGlyph size={26} />
-                      <div style={{ fontSize: 11, fontWeight: 800, color: "#f5a623" }}>Treasure</div>
+                      <ChestGlyph size="3.33cqw" />
+                      <div style={{ fontSize: "1.41cqw", fontWeight: 800, color: "#f5a623" }}>Treasure</div>
                     </div>
                   )}
                   {tile.kind === "surprise" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                      <div style={{ color: "#ff5fa2", fontWeight: 900, fontSize: 26, lineHeight: 1 }}>?</div>
-                      <div style={{ fontSize: 11, fontWeight: 800, color: "#ff5fa2" }}>Surprise</div>
+                      <div style={{ color: "#ff5fa2", fontWeight: 900, fontSize: "3.33cqw", lineHeight: 1 }}>?</div>
+                      <div style={{ fontSize: "1.41cqw", fontWeight: 800, color: "#ff5fa2" }}>Surprise</div>
                     </div>
                   )}
                   {tile.kind === "tax" && (
-                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: 2 }}>
-                      <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: 18, lineHeight: 1 }}>$</div>
-                      <div style={{ fontSize: 10, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1 }}>{tile.name}</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: "0.26cqw" }}>
+                      <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: "2.31cqw", lineHeight: 1 }}>$</div>
+                      <div style={{ fontSize: "1.28cqw", fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "break-word" }}>{tile.name}</div>
                     </div>
                   )}
                   {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, ...namePad }}>
-                      {tile.kind === "transport" && <PlaneGlyph size={14} />}
-                      {tile.kind === "utility" && <span style={{ fontSize: 14, lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
+                      {tile.kind === "transport" && <PlaneGlyph size="1.79cqw" />}
+                      {tile.kind === "utility" && <span style={{ fontSize: "1.79cqw", lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
                       <div
                         style={{
                           fontSize: nameFont, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.15,
-                          overflow: "hidden", maxHeight: "100%",
+                          overflow: "hidden", maxHeight: "100%", overflowWrap: "break-word",
                           ...(isVertical ? { writingMode: "vertical-rl" as const } : {}),
                         }}
                       >{shortName}</div>
                     </div>
                   )}
                   {pillValue !== null && side !== "corner" && (
-                    <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
+                    <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.41cqw", fontWeight: 700, borderRadius: 999, padding: "0.13cqw 0.9cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
                   )}
-                  {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
-                    <div style={{ position: "absolute", width: 22, height: 22, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: owner ? `2px solid ${owner.color}` : "2px solid #fff", color: "#fff", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.4)", zIndex: 5, ...discPos(tile.id) }}>{div.name[0]}</div>
+                  {tile.kind === "place" && (
+                    <div style={{ position: "absolute", zIndex: 5, ...discPos(tile.id) }}>
+                      <FlagDisc size="2.82cqw" ring={owner ? owner.color : null} />
+                    </div>
                   )}
                   {tokens.length > 0 && (
-                    <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 6, display: "flex", justifyContent: "center", gap: 2, flexWrap: "wrap", maxWidth: 64 }}>
-                      {tokens.map((p) => <FaceToken key={p.id} color={p.color} size={30} name={p.name} />)}
+                    <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 6, display: "flex", justifyContent: "center", gap: "0.26cqw", flexWrap: "wrap", maxWidth: "8.2cqw" }}>
+                      {tokens.map((p) => <FaceToken key={p.id} color={p.color} size="3.85cqw" name={p.name} />)}
                     </div>
                   )}
                 </div>
@@ -1491,7 +1505,7 @@ export default function Page() {
 
             {/* CENTRE */}
             <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "18px 12px 10px", textAlign: "center", overflow: "hidden" }}>
-              <div style={{ display: "flex", gap: 26, marginTop: 10 }}>
+              <div className="dice-wrap" style={{ display: "flex", gap: 26, marginTop: 30 }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} />
               </div>
@@ -1519,59 +1533,60 @@ export default function Page() {
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && (
                 <div style={{ fontSize: 12, color: "#9aa3c7", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              <div style={{ marginTop: 4, width: "100%", maxWidth: 460 }}>
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460 }}>
                 {game.log.slice(0, 6).map((l, i) => (
                   <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18][i] ?? 0.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{coloredLog(l)}</div>
                 ))}
               </div>
             </div>
           </div>
+            {/* Deed panel — Richup style: dark panel sliding in from the right over the board's right-edge tiles (anchored to the board wrapper) */}
+            {selTile && selState && (
+              <>
+                <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 24 }} onClick={() => setSelectedTile(null)} />
+                <div className="deed-panel-in" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 300, maxWidth: "92%", background: "#1e1e42", borderLeft: "1px solid #2c2c5e", color: "#eef1f8", zIndex: 25, overflowY: "auto", boxShadow: "-8px 0 24px rgba(0,0,0,0.5)" }}>
+                  <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "14px 16px", textAlign: "center", position: "relative" }}>
+                    <button onClick={() => setSelectedTile(null)} style={{ position: "absolute", top: 8, right: 10, background: "none", border: "none", color: "#fff", fontSize: 16, fontWeight: 700 }}>✕</button>
+                    <div style={{ fontSize: 11, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{selTile.name}</div>
+                  </div>
+                  <div style={{ padding: 16, fontSize: 14, overflowWrap: "break-word" }}>
+                    {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
+                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
+                    {selState.mortgaged && <div style={{ color: "#ff5f5f", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
+                    {selTile.kind === "place" && selTile.rentLevels && (
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
+                        {[["No buildings", 0], ["1 house", 1], ["2 houses", 2], ["3 houses", 3], ["4 houses", 4], ["Hotel", 5]].map(([label, lvl]) => (
+                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "2px 6px", borderRadius: 4 }}>
+                            <span>{label}</span><b>{fmt(selTile.rentLevels![lvl as number])}</b>
+                          </div>
+                        ))}
+                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Hotel cost</span><b>{fmt(selTile.houseCost ?? 0)} + 4 houses</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mortgage value</span><b>{fmt(Math.floor((selTile.price ?? 0) / 2))}</b></div>
+                      </div>
+                    )}
+                    {selTile.kind === "transport" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: ৳25 with 1 transport, ৳50 with 2, ৳100 with 3, ৳200 with all 4.</div>}
+                    {selTile.kind === "utility" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: dice roll × 4 with one utility, × 10 with both.</div>}
+                    {selState.owner === 0 && humanTurn && (
+                      <div style={{ marginTop: 14 }}>
+                        {selTile.kind === "place" && (
+                          <div style={{ display: "flex", gap: 8 }}>
+                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>− Sell</button>
+                            <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
+                          </div>
+                        )}
+                        <button onClick={() => toggleMortgage(selTile.id)} disabled={selState.houses > 0 && !selState.mortgaged} style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`}</button>
+                      </div>
+                    )}
+                    <button onClick={() => setSelectedTile(null)} style={{ marginTop: 14, width: "100%", padding: 10, borderRadius: 8, border: "1px solid #2c2c5e", background: "transparent", color: "#fff", fontWeight: 700 }}>Close</button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
           <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{div.name} Division · {div.tagline} · Click any tile to see its deed</div>
-          {/* Deed panel — Richup style: dark panel sliding in over the right-edge tiles */}
-          {selTile && selState && (
-            <>
-              <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 24 }} onClick={() => setSelectedTile(null)} />
-              <div className="deed-panel-in" style={{ position: "absolute", top: 0, right: 0, bottom: 0, width: 300, maxWidth: "48%", background: "#1e1e42", borderLeft: "1px solid #2c2c5e", color: "#eef1f8", zIndex: 25, overflowY: "auto", boxShadow: "-8px 0 24px rgba(0,0,0,0.5)" }}>
-                <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "14px 16px", textAlign: "center", position: "relative" }}>
-                  <button onClick={() => setSelectedTile(null)} style={{ position: "absolute", top: 8, right: 10, background: "none", border: "none", color: "#fff", fontSize: 16, fontWeight: 700 }}>✕</button>
-                  <div style={{ fontSize: 11, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800 }}>{selTile.name}</div>
-                </div>
-                <div style={{ padding: 16, fontSize: 14 }}>
-                  {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
-                  {selState.mortgaged && <div style={{ color: "#ff5f5f", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
-                  {selTile.kind === "place" && selTile.rentLevels && (
-                    <div style={{ marginTop: 10 }}>
-                      <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
-                      {[["No buildings", 0], ["1 house", 1], ["2 houses", 2], ["3 houses", 3], ["4 houses", 4], ["Hotel", 5]].map(([label, lvl]) => (
-                        <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "2px 6px", borderRadius: 4 }}>
-                          <span>{label}</span><b>{fmt(selTile.rentLevels![lvl as number])}</b>
-                        </div>
-                      ))}
-                      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}><span>Hotel cost</span><b>{fmt(selTile.houseCost ?? 0)} + 4 houses</b></div>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mortgage value</span><b>{fmt(Math.floor((selTile.price ?? 0) / 2))}</b></div>
-                    </div>
-                  )}
-                  {selTile.kind === "transport" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: ৳25 with 1 transport, ৳50 with 2, ৳100 with 3, ৳200 with all 4.</div>}
-                  {selTile.kind === "utility" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: dice roll × 4 with one utility, × 10 with both.</div>}
-                  {selState.owner === 0 && humanTurn && (
-                    <div style={{ marginTop: 14 }}>
-                      {selTile.kind === "place" && (
-                        <div style={{ display: "flex", gap: 8 }}>
-                          <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>− Sell</button>
-                          <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "10px 6px" }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
-                        </div>
-                      )}
-                      <button onClick={() => toggleMortgage(selTile.id)} disabled={selState.houses > 0 && !selState.mortgaged} style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`}</button>
-                    </div>
-                  )}
-                  <button onClick={() => setSelectedTile(null)} style={{ marginTop: 14, width: "100%", padding: 10, borderRadius: 8, border: "1px solid #2c2c5e", background: "transparent", color: "#fff", fontWeight: 700 }}>Close</button>
-                </div>
-              </div>
-            </>
-          )}
         </div>
 
         {/* RIGHT SIDEBAR */}
@@ -1601,13 +1616,13 @@ export default function Page() {
               );
             })}
             <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, padding: "10px 8px", borderRadius: 8, border: "none", background: "#2a2a55", color: "#eef1f8", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>👤 Votekick {voteTarget ? voteTarget.name : ""}</button>
+              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "10px 8px", borderRadius: 8, border: "none", background: "#2a2a55", color: "#eef1f8", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>👤 Votekick {voteTarget ? voteTarget.name : ""}</button>
               <button
                 onClick={() => {
                   if (pending?.type === "pay") declareBankruptFromPay();
                   else showToast("You can only go bankrupt when you cannot pay a debt.");
                 }}
-                style={{ flex: 1, padding: "10px 8px", borderRadius: 8, border: "none", background: "#e05252", color: "#fff", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+                style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "10px 8px", borderRadius: 8, border: "none", background: "#e05252", color: "#fff", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
               >🚩 Bankrupt</button>
             </div>
           </div>
@@ -1641,9 +1656,9 @@ export default function Page() {
                 const s = game.tiles[t.id];
                 return (
                   <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, padding: "6px 2px", cursor: "pointer", color: "#fff", borderBottom: "1px solid #2a2a50" }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <span style={{ width: 20, height: 20, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: "1.5px solid #fff", color: "#fff", fontSize: 10, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{div.name[0]}</span>
-                      {t.name}{s.mortgaged ? <span style={{ color: "#ff5f5f", fontSize: 11 }}> (mortgaged)</span> : ""}
+                    <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                      <FlagDisc size={20} ring={game.players[0].color} />
+                      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}{s.mortgaged ? <span style={{ color: "#ff5f5f", fontSize: 11 }}> (mortgaged)</span> : ""}</span>
                     </span>
                     <span style={{ color: "#fff", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 3 }}>
                       {s.houses === 5 ? (<><HotelGlyph size={13} /><span style={{ fontSize: 11, fontWeight: 800 }}>HOTEL</span></>) : s.houses > 0 ? (<><HouseGlyph size={13} /><span style={{ fontWeight: 800 }}>×{s.houses}</span></>) : null}
@@ -1662,12 +1677,12 @@ export default function Page() {
           <button onClick={() => setToast(null)} style={{ background: "none", border: "none", color: "#9aa3c7", fontSize: 14, fontWeight: 700, padding: 0 }}>✕</button>
         </div>
       )}
-      {/* Deed modal — replaced by the right-side panel inside the centre column above. */}
+      {/* Buy/Card/Pay/Auction use centred modals; the deed panel is the right-side slide-in inside the board wrapper above. */}
 
       {/* Buy modal */}
       {pending?.type === "buy" && !game.players[game.turn].isBot && (
         <Modal title="Buy this property?" onClose={() => startAuction(pending.tile)}>
-          <p style={{ fontSize: 15, margin: "0 0 6px" }}>{game.board[pending.tile].name} — {fmt(game.board[pending.tile].price ?? 0)}</p>
+          <p style={{ fontSize: 15, margin: "0 0 6px", overflowWrap: "break-word" }}>{game.board[pending.tile].name} — {fmt(game.board[pending.tile].price ?? 0)}</p>
           <p style={{ color: "#9aa3c7", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Declining sends it to auction, where bots will bid.</p>
           {game.board[pending.tile].rentLevels && (
             <div style={{ fontSize: 13, marginBottom: 12 }}>
@@ -1736,8 +1751,6 @@ export default function Page() {
             rightCash={pending.getCash}
             rightMax={game.players[pending.to].money}
             rightTiles={pending.getTiles.map((id) => ({ name: game.board[id].name, price: game.board[id].price ?? 0 }))}
-            discLetter={div.name[0]}
-            discColor={discColor[div.id] ?? "#1fb25a"}
           />
           <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
             <button onClick={acceptTradeOffer} style={{ ...btnPurple, flex: 1 }}>Accept</button>
@@ -1807,8 +1820,8 @@ export default function Page() {
                 <span style={{ fontSize: 22, fontWeight: 800, color: "#fff" }}>{game.players[game.winner].name}</span>
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 18 }}>
-                <button onClick={() => { setSelectedTile(null); startGame(); }} style={{ ...btnPurple, flex: 1, padding: 12 }}>↻ Another game</button>
-                <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ ...btnPurple, flex: 1, padding: 12 }}>✕ Back to lobby</button>
+                <button onClick={() => { setSelectedTile(null); startGame(); }} style={{ ...btnPurple, flex: 1, padding: 12, whiteSpace: "nowrap" }}>↻ Another game</button>
+                <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ ...btnPurple, flex: 1, padding: 12, whiteSpace: "nowrap" }}>✕ Back to lobby</button>
               </div>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, marginTop: 14 }}>
                 <span style={{ fontSize: 13, color: "#9aa3c7" }}>Share with friends</span>
@@ -1823,7 +1836,7 @@ export default function Page() {
                   <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 13, color: "#c6cfe6" }}>
                     <FaceToken color={p.color} size={24} name={p.name} />
                     <span style={{ width: 84, textAlign: "left", color: "#fff", fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}</span>
-                    <span style={{ flex: 1, height: 10, borderRadius: 5, background: "#14142e", overflow: "hidden" }}>
+                    <span style={{ flex: 1, minWidth: 0, height: 10, borderRadius: 5, background: "#14142e", overflow: "hidden" }}>
                       <span style={{ display: "block", height: "100%", width: `${Math.max(4, (p.money / maxMoney) * 100)}%`, background: p.color, borderRadius: 5 }} />
                     </span>
                     <span style={{ whiteSpace: "nowrap" }}>{fmt(p.money)} · {p.turns ?? 0} turns</span>
@@ -1873,20 +1886,19 @@ function TradeModal({ title, children, onClose }: { title: string; children: Rea
 function TradeSides(props: {
   leftName: string; leftColor: string; leftCash: number; leftMax: number; leftTiles: { name: string; price: number }[];
   rightName: string; rightColor: string; rightCash: number; rightMax: number; rightTiles: { name: string; price: number }[];
-  discLetter: string; discColor: string;
 }) {
   return (
     <div style={{ display: "flex", gap: 14, alignItems: "stretch" }}>
-      <TradeSide name={props.leftName} color={props.leftColor} cash={props.leftCash} max={props.leftMax} tiles={props.leftTiles} discLetter={props.discLetter} discColor={props.discColor} />
+      <TradeSide name={props.leftName} color={props.leftColor} cash={props.leftCash} max={props.leftMax} tiles={props.leftTiles} />
       <div style={{ width: 12, background: "#7c5cff", borderRadius: 6, position: "relative", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
         <span style={{ position: "absolute", background: "#23234d", borderRadius: "50%", width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13, fontWeight: 800 }}>↔</span>
       </div>
-      <TradeSide name={props.rightName} color={props.rightColor} cash={props.rightCash} max={props.rightMax} tiles={props.rightTiles} discLetter={props.discLetter} discColor={props.discColor} />
+      <TradeSide name={props.rightName} color={props.rightColor} cash={props.rightCash} max={props.rightMax} tiles={props.rightTiles} />
     </div>
   );
 }
 
-function TradeSide({ name, color, cash, max, tiles, discLetter, discColor }: { name: string; color: string; cash: number; max: number; tiles: { name: string; price: number }[]; discLetter: string; discColor: string }) {
+function TradeSide({ name, color, cash, max, tiles }: { name: string; color: string; cash: number; max: number; tiles: { name: string; price: number }[] }) {
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
@@ -1904,8 +1916,8 @@ function TradeSide({ name, color, cash, max, tiles, discLetter, discColor }: { n
         {tiles.length === 0 && <div style={{ fontSize: 12, color: "#6f78a8" }}>No properties</div>}
         {tiles.map((t) => (
           <div key={t.name} style={{ background: "#7c5cff", color: "#fff", borderRadius: 10, padding: "8px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
-            <span style={{ width: 18, height: 18, borderRadius: "50%", background: discColor, border: "1.5px solid #fff", color: "#fff", fontSize: 9, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{discLetter}</span>
-            <span>{t.name}</span><b style={{ marginLeft: "auto" }}>{fmt(t.price)}</b>
+            <FlagDisc size={18} ring={null} />
+            <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span><b style={{ marginLeft: "auto", whiteSpace: "nowrap", flexShrink: 0 }}>{fmt(t.price)}</b>
           </div>
         ))}
       </div>
@@ -1913,8 +1925,25 @@ function TradeSide({ name, color, cash, max, tiles, discLetter, discColor }: { n
   );
 }
 
+/** Bangladesh-flag disc, as on Richup's city tiles: green circle with a red dot.
+    Ringed in the owner's colour when owned, grey ring when unowned. */
+function FlagDisc({ size, ring }: { size: number | string; ring?: string | null }) {
+  return (
+    <span
+      style={{
+        width: size, height: size, borderRadius: "50%", background: "#006a4e",
+        border: `2px solid ${ring ?? "#6f78a8"}`, flexShrink: 0,
+        display: "inline-flex", alignItems: "center", justifyContent: "center",
+        boxShadow: "0 1px 3px rgba(0,0,0,0.4)",
+      }}
+    >
+      <span style={{ width: "55%", height: "55%", borderRadius: "50%", background: "#f42a41" }} />
+    </span>
+  );
+}
+
 /** Round cartoon face token: coloured circle with two eyes and a small mouth. */
-function FaceToken({ color, size, name }: { color: string; size: number; name: string }) {
+function FaceToken({ color, size, name }: { color: string; size: number | string; name: string }) {
   return (
     <span
       title={name}
@@ -1935,97 +1964,151 @@ function FaceToken({ color, size, name }: { color: string; size: number; name: s
   );
 }
 
-function CrownGlyph({ size }: { size: number }) {
+function CrownGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#f5b942" aria-label="current player">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#f5b942" aria-label="current player">
       <path d="M3 8l4 4 5-6 5 6 4-4-1.5 11h-15L3 8z" />
     </svg>
   );
 }
 
-function HouseGlyph({ size }: { size: number }) {
+function HouseGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#fff" aria-label="house">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#fff" aria-label="house">
       <path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3l9-8z" />
     </svg>
   );
 }
 
-function HotelGlyph({ size }: { size: number }) {
+function HotelGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#fff" aria-label="hotel">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#fff" aria-label="hotel">
       <path d="M5 21V5a2 2 0 012-2h6a2 2 0 012 2v16h-3v-4H8v4H5zm4-12h2v2H9v-2zm4 0h2v2h-2v-2zm-4 4h2v2H9v-2zm4 0h2v2h-2v-2z" />
     </svg>
   );
 }
 
-function PlaneGlyph({ size }: { size: number }) {
+function PlaneGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#d7d9ee" aria-label="airport">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#d7d9ee" aria-label="airport">
       <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L19 19v-5.5l2 2.5z" />
     </svg>
   );
 }
 
-function JailBars({ size }: { size: number }) {
+function JailBars({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#cfd2e8" strokeWidth="2.4" aria-label="jail">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="none" stroke="#cfd2e8" strokeWidth="2.4" aria-label="jail">
       <path d="M5 3v18M10 3v18M15 3v18M20 3v18M3 5h18M3 19h18" />
     </svg>
   );
 }
 
-function PalmGlyph({ size }: { size: number }) {
+function PalmGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#2dd4bf" aria-label="vacation">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#2dd4bf" aria-label="vacation">
       <path d="M12 22c-.6 0-1-.4-1-1 0-4 .5-8 1.5-11 .1-.4.6-.6 1-.4.4.1.6.6.4 1-.8 2.7-1.3 6.3-1.3 9.9.4-.3 1-.7 1.7-1 2.5-1.2 5-1.2 6.5-.2.4.3.5.8.2 1.2-.3.4-.8.5-1.2.2-1.1-.7-3.2-.6-5 .3-1 .5-1.8 1.2-2.3 2-.2.5-.7.8-1.2.8z" />
       <path d="M12 10C9 7 5 6.5 2 8c2.5 1 5 3 6.5 5 .5-1.2 1.5-2.4 3.5-3zm0 0c3-3 7-3.5 10-2-2.5 1-5 3-6.5 5-.5-1.2-1.5-2.4-3.5-3zm0 0c-.5-3.5 1-7 4-9-.5 2.5-1.5 5-3 7-.5-.5-1-1-1 2z" opacity="0.85" />
     </svg>
   );
 }
 
-function SkullGlyph({ size }: { size: number }) {
+function SkullGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#e6e9f5" aria-label="go to prison">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#e6e9f5" aria-label="go to prison">
       <path d="M12 2a8 8 0 00-8 8c0 2.9 1.6 5.4 4 6.8V20a2 2 0 002 2h4a2 2 0 002-2v-3.2c2.4-1.4 4-3.9 4-6.8a8 8 0 00-8-8zM8.5 12a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zm7 0a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zM11 15h2l-.7 2.5h-.6L11 15z" />
     </svg>
   );
 }
 
-function ChestGlyph({ size }: { size: number }) {
+function ChestGlyph({ size }: { size: number | string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#f5a623" aria-label="treasure">
+    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" fill="#f5a623" aria-label="treasure">
       <path d="M4 9a8 8 0 018-8 8 8 0 018 8v1H4V9zm-1 3h18v8a1 1 0 01-1 1H4a1 1 0 01-1-1v-8zm9-1a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" />
     </svg>
   );
 }
 
-/** Large white 3D die with black pips. Tumbles slowly in place for ~4s while rolling, then settles tilted in 3D. */
-function Die({ value, rolling, variant }: { value: number; rolling: boolean; variant: 1 | 2 }) {
-  const pips: Record<number, number[]> = {
-    1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
+/** Pip layout (3×3 grid cells 0–8) for each face. Opposite faces sum to 7: 1–6, 2–5, 3–4. */
+const DIE_PIPS: Record<number, number[]> = {
+  1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
+};
+/** Resting cube rotation that brings each face to the front (slight tilt so the 3D shape reads). */
+const DIE_REST: Record<number, { x: number; y: number }> = {
+  1: { x: -12, y: 14 },
+  6: { x: -12, y: 194 },
+  2: { x: -12, y: -76 },
+  5: { x: -12, y: 104 },
+  3: { x: -102, y: 14 },
+  4: { x: 78, y: 14 },
+};
+/** One face of the cube: a white rounded square with that face's black pips. */
+function DieFace({ value }: { value: number }) {
+  const active = new Set(DIE_PIPS[value] ?? [4]);
+  const faceTransform: Record<number, string> = {
+    1: "rotateY(0deg) translateZ(55px)",
+    6: "rotateY(180deg) translateZ(55px)",
+    2: "rotateY(90deg) translateZ(55px)",
+    5: "rotateY(-90deg) translateZ(55px)",
+    3: "rotateX(90deg) translateZ(55px)",
+    4: "rotateX(-90deg) translateZ(55px)",
   };
-  const active = new Set(pips[value] ?? [4]);
-  const tilt = variant === 1
-    ? "perspective(520px) rotateX(-14deg) rotateY(16deg) rotate(-6deg)"
-    : "perspective(520px) rotateX(10deg) rotateY(-18deg) rotate(5deg)";
   return (
-    <div style={{ transform: tilt }}>
+    <div
+      style={{
+        position: "absolute", inset: 0, borderRadius: 22,
+        background: "linear-gradient(145deg, #ffffff 0%, #e8e8f2 60%, #cfcfdd 100%)",
+        boxShadow: "inset 0 -4px 0 rgba(0,0,0,0.10), inset 0 2px 0 rgba(255,255,255,0.9)",
+        display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
+        padding: 18,
+        transform: faceTransform[value],
+      }}
+    >
+      {Array.from({ length: 9 }).map((_, i) => (
+        <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {active.has(i) && <span style={{ width: 17, height: 17, borderRadius: "50%", background: "#111", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }} />}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Large white 3D die: a real CSS cube (6 faces, opposite faces sum to 7) inside
+ * a perspective scene. On a roll it tumbles with several full spins on X and Y
+ * plus a hop in the air, ~4s, easing out to land exactly on the rolled face —
+ * no face-swapping, the faces really turn over in 3D. The two dice spin
+ * different amounts and directions. At rest the cube sits tilted in 3D.
+ */
+function Die({ value, rolling, variant }: { value: number; rolling: boolean; variant: 1 | 2 }) {
+  const prevRef = useRef(value);
+  useEffect(() => { if (!rolling) prevRef.current = value; }, [rolling, value]);
+  const start = DIE_REST[prevRef.current] ?? DIE_REST[1];
+  const end = DIE_REST[value] ?? DIE_REST[1];
+  // Total spin from the previous rest pose to the new one, plus whole extra turns
+  // (die 1: +3 on X / +2 on Y; die 2: −2 on X / +3 on Y) so the cube really flips.
+  const spinsX = variant === 1 ? 3 : -2;
+  const spinsY = variant === 1 ? 2 : 3;
+  const totalX = end.x - start.x + 360 * spinsX;
+  const totalY = end.y - start.y + 360 * spinsY;
+  return (
+    <div style={{ width: 110, height: 110, perspective: "900px", position: "relative" }}>
       <div
-        className={rolling ? (variant === 1 ? "dice-tumble" : "dice-tumble2") : undefined}
+        className={rolling ? "die-shadow" : undefined}
+        style={{ position: "absolute", left: "50%", bottom: -16, width: 84, height: 14, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.55), rgba(0,0,0,0) 70%)", transform: "translateX(-50%)" }}
+      />
+      <div
+        className={rolling ? (variant === 1 ? "die-flip1" : "die-flip2") : undefined}
         style={{
-          width: 110, height: 110, borderRadius: 22,
-          background: "linear-gradient(145deg, #ffffff 0%, #e8e8f2 60%, #cfcfdd 100%)",
-          boxShadow: "0 14px 28px rgba(0,0,0,0.6), inset 0 -4px 0 rgba(0,0,0,0.10), inset 0 2px 0 rgba(255,255,255,0.9)",
-          display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
-          padding: 18,
-        }}
+          width: 110, height: 110, position: "relative", transformStyle: "preserve-3d",
+          transform: `rotateX(${end.x}deg) rotateY(${end.y}deg)`,
+          "--sx": `${start.x}deg`,
+          "--sy": `${start.y}deg`,
+          "--tx": `${totalX}deg`,
+          "--ty": `${totalY}deg`,
+        } as React.CSSProperties}
       >
-        {Array.from({ length: 9 }).map((_, i) => (
-          <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-            {active.has(i) && <span style={{ width: 17, height: 17, borderRadius: "50%", background: "#111", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }} />}
-          </span>
-        ))}
+        {[1, 6, 2, 5, 3, 4].map((f) => <DieFace key={f} value={f} />)}
       </div>
     </div>
   );
