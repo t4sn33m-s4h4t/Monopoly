@@ -401,6 +401,31 @@ function payOrBankrupt(g: GameState, pid: number, amount: number, to: number | n
   return false;
 }
 
+/** Settle a `{type:"pay"}` pending (rent/tax/card the player could not pay at
+    once): pay directly if affordable, else liquidate (sell houses, then
+    mortgage when the rule is on) and pay, else go bankrupt. Always leaves the
+    game in a state where the turn can advance — the old code returned the
+    unchanged state when liquidation succeeded, which soft-locked the game on
+    that player's turn forever (a bot that drew a Renovation card it could not
+    pay at once stalled the whole game). Handles the creditor, the Vacation
+    pot (taxes) and the bank. */
+function resolvePendingPay(g: GameState) {
+  const pend = g.pending;
+  if (!pend || pend.type !== "pay") return;
+  const pid = g.turn;
+  const p = g.players[pid];
+  const settle = () => {
+    p.money -= pend.amount;
+    if (pend.to !== null) g.players[pend.to].money += pend.amount;
+    else if (pend.toPot) g.vacationPot += pend.amount;
+    log(g, pend.to !== null ? `${p.name} paid ${fmt(pend.amount)} to ${g.players[pend.to].name}.` : pend.toPot ? `${p.name} paid a ${fmt(pend.amount)} tax.` : `${p.name} paid ${fmt(pend.amount)} to the bank (${pend.reason}).`);
+  };
+  if (p.money >= pend.amount) { settle(); g.pending = null; g.turnPhase = endLandingPhase(g); return; }
+  if (liquidate(g, pid, pend.amount)) { settle(); g.pending = null; g.turnPhase = endLandingPhase(g); return; }
+  g.pending = null;
+  bankruptPlayer(g, pid, pend.to);
+}
+
 function endLandingPhase(g: GameState): TurnPhase {
   if (g.winner !== null) return "over";
   if (g.dice[0] === g.dice[1] && g.doubles > 0 && g.doubles < 3) return "needRoll";
@@ -1115,11 +1140,18 @@ export default function Page() {
       } else {
         const inc = action === "bid2" ? 2 : action === "bid10" ? 10 : 100;
         const newBid = a.bid + inc;
-        if (bidder.money <= newBid) return prev;
-        a.bid = newBid;
-        a.bidder = a.current;
-        a.history.push({ bidder: a.current, amount: newBid });
-        log(g, `${bidder.name} bid ${fmt(newBid)} for ${g.board[a.tile].name}.`);
+        // A bid the player cannot afford counts as a pass — returning the
+        // unchanged state would leave the auction (and the bot whose turn it
+        // is) stuck until the countdown rescued it.
+        if (bidder.money <= newBid) {
+          if (!a.passed.includes(a.current)) a.passed.push(a.current);
+          log(g, `${bidder.name} passed in the auction.`);
+        } else {
+          a.bid = newBid;
+          a.bidder = a.current;
+          a.history.push({ bidder: a.current, amount: newBid });
+          log(g, `${bidder.name} bid ${fmt(newBid)} for ${g.board[a.tile].name}.`);
+        }
       }
       // Advance to next player who has not passed and is not the current highest bidder.
       const remaining = active.filter((id) => !a.passed.includes(id) && id !== a.bidder);
@@ -1189,13 +1221,16 @@ export default function Page() {
     });
   }
 
+  // The human filed for bankruptcy: they chose to give up, so bankrupt them
+  // unconditionally. (The old code tried to liquidate first and returned the
+  // unchanged state when liquidation succeeded — a dead button for the human
+  // and the soft-lock for bots, which called this as their "can't pay" path.)
   function declareBankruptFromPay() {
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "pay") return prev;
       const g = clone(prev);
       const pend = prev.pending;
       const pid = g.turn;
-      if (liquidate(g, pid, pend.amount)) return prev;
       g.pending = null;
       bankruptPlayer(g, pid, pend.to);
       g.seq += 1;
@@ -1494,8 +1529,15 @@ export default function Page() {
         return;
       }
       if (pend.type === "pay") {
-        if (cur.money >= pend.amount) payPending();
-        else declareBankruptFromPay();
+        // Atomic settle: liquidate + pay, or bankrupt. Always advances the
+        // state (seq changes), so a bot can never stall on a payment.
+        setGame((prev) => {
+          if (!prev || prev.pending?.type !== "pay") return prev;
+          const g = clone(prev);
+          resolvePendingPay(g);
+          g.seq += 1;
+          return g;
+        });
         return;
       }
       if (pend.type === "auction") {
@@ -1637,6 +1679,20 @@ export default function Page() {
           if (g.auctionOn) startAuction(g.pending.tile);
           else declineBuy();
         }
+        // A human with a pending payment is left alone at zero — they may
+        // still be selling properties to pay; the Pay button stays disabled
+        // until they can afford it, and the bankruptcy button is available.
+      } else if (g.turnPhase === "await" && g.pending?.type === "pay") {
+        // Backstop: if a bot ever stalls on a payment (the bot effect should
+        // have settled it), force-resolve it here — liquidate + pay, or
+        // bankrupt — instead of letting the timer cycle forever.
+        setGame((prev) => {
+          if (!prev || prev.pending?.type !== "pay") return prev;
+          const ng = clone(prev);
+          resolvePendingPay(ng);
+          ng.seq += 1;
+          return ng;
+        });
       }
       turnDeadlineRef.current = Date.now() + 180000;
       setTurnLeft(180);
@@ -1705,14 +1761,22 @@ export default function Page() {
   }, []);
 
   // Surprise/Treasure card banner: Richup shows it on the side of the board and
-  // it stays until the player closes it with the X (no auto-dismiss).
+  // it stays until the player closes it with the X. Bot-drawn cards auto-dismiss
+  // after ~3s instead (a bot's card lingering over the board blocked the view).
+  const cardBannerBotRef = useRef(false);
   useEffect(() => {
     if (!game || game.pending?.type !== "card") return;
     const c = game.pending.card;
+    cardBannerBotRef.current = !!game.players[game.turn]?.isBot;
     setCardBanner({ deck: game.pending.deck, title: c.title, text: c.text, key: Date.now() });
     playSound("card");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.pending]);
+  useEffect(() => {
+    if (!cardBanner || !cardBannerBotRef.current) return;
+    const t = setTimeout(() => setCardBanner(null), 3000);
+    return () => clearTimeout(t);
+  }, [cardBanner]);
 
   // Tokens: step tile-by-tile (~0.3s per tile) toward each player's real position.
   useEffect(() => {
@@ -1839,10 +1903,17 @@ export default function Page() {
     "Chapainawabganj": "Nawabganj",
     "Kantajew Temple": "Kantajew",
     "Rangpur Sadar": "Rangpur",
+    // Dhaka: "Karwan Bazar" (12 chars) cannot fit a 54px tile at a readable size.
+    "Karwan Bazar": "Karwan",
   };
   function tileShortName(tile: Tile): string {
-    if (tile.kind === "transport") return tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
-    if (tile.kind === "utility") return tile.name.replace(" Electricity", "");
+    if (tile.kind === "transport") {
+      const s = tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
+      if (s === "Hazrat Shahjalal") return "Shahjalal";
+      if (s === "Sadarghat Launch") return "Sadarghat";
+      return s;
+    }
+    if (tile.kind === "utility") return tile.name === "Dhaka WASA" ? "WASA" : tile.name.replace(" Electricity", "");
     return TILE_SHORT[tile.name] ?? tile.name;
   }
   function tileSide(tileId: number): "top" | "bottom" | "left" | "right" | "corner" {
@@ -1871,7 +1942,10 @@ export default function Page() {
     const cy = ((pos.row - 0.5) / 11) * 100;
     const leftPct = Math.min(Math.max(cx - 14, 2), 36);
     const topPct = Math.min(Math.max(cy - 20, 2), 22);
-    const base: React.CSSProperties = { width: "min(140px, 62%)", maxHeight: "76%", overflowY: "auto" };
+    // Fixed 140px wide (Richup) with a 62% cap for narrow screens — the old
+    // `min(140px, 62%)` was measured rendering at ~90–100px, so the width is
+    // now a plain number instead of a min() with a percentage.
+    const base: React.CSSProperties = { width: 140, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
     if (pos.row === 1) return { ...base, top: "13%", left: `${leftPct}%` };
     if (pos.row === 11) return { ...base, bottom: "13%", left: `${leftPct}%` };
     if (pos.col === 1) return { ...base, left: "13%", top: `${topPct}%` };
@@ -1911,7 +1985,10 @@ export default function Page() {
               const shortName = tileShortName(tile);
               // Fluid type: the board is 680px at most, so 1cqw = 6.8px there and
               // the text shrinks in proportion on smaller boards instead of spilling out.
-              const namePx = isVertical ? Math.max(7, Math.min(12, 90 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 11 ? 10.5 : 13;
+              // A tile is only ~54px: horizontal names get ~47px of width, so the
+              // font must fit one line (avg glyph ~0.55em); vertical names run
+              // top-to-bottom at 8px and wrap into columns (see the name div).
+              const namePx = isVertical ? 8 : Math.min(10.5, Math.max(7, 86 / Math.max(1, shortName.length)));
               const nameFont = `${(namePx / 6.8).toFixed(2)}cqw`;
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? "10%" : fmt(75)) : null;
               // Richup puts the price pill on the OUTER edge (top edge for the
@@ -1921,11 +1998,14 @@ export default function Page() {
                 side === "bottom" ? { bottom: "0.46cqw", right: "0.46cqw" } :
                 side === "left" ? { left: "0.46cqw", bottom: "0.46cqw" } :
                 { right: "0.46cqw", bottom: "0.46cqw" };
+              // The name must clear the 25% outer bar (~2.2cqw) on the outer edge
+              // and the flag disc straddling the inner edge (~2.0cqw). The old
+              // 5.85cqw padding squeezed the name area to nothing on a 54px tile.
               const namePad: React.CSSProperties =
-                side === "top" ? { padding: "2.98cqw 0.46cqw 2.98cqw" } :
-                side === "bottom" ? { padding: "2.98cqw 0.46cqw 2.98cqw" } :
-                side === "left" ? { padding: "0.46cqw 5.85cqw 0.46cqw 2.98cqw" } :
-                { padding: "0.46cqw 2.98cqw 0.46cqw 5.85cqw" };
+                side === "top" ? { padding: "2.2cqw 0.5cqw 2.0cqw" } :
+                side === "bottom" ? { padding: "2.0cqw 0.5cqw 2.2cqw" } :
+                side === "left" ? { padding: "0.5cqw 2.0cqw 0.5cqw 2.2cqw" } :
+                { padding: "0.5cqw 2.2cqw 0.5cqw 2.0cqw" };
               return (
                 <div
                   key={tile.id}
@@ -1991,18 +2071,20 @@ export default function Page() {
                   {tile.kind === "tax" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: "0.30cqw" }}>
                       <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: "2.65cqw", lineHeight: 1 }}>$</div>
-                      <div style={{ fontSize: "1.47cqw", fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "break-word" }}>{tile.name}</div>
+                      <div style={{ fontSize: "1.25cqw", fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "break-word", maxWidth: "100%", overflow: "hidden" }}>{tile.name}</div>
                     </div>
                   )}
                   {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, ...namePad }}>
-                      {tile.kind === "transport" && <PlaneGlyph size="2.05cqw" />}
-                      {tile.kind === "utility" && <span style={{ fontSize: "2.05cqw", lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
+                      {/* Transport/utility icons only on horizontal tiles: on a
+                          vertical tile the icon + name cannot both fit in 54px. */}
+                      {tile.kind === "transport" && !isVertical && <PlaneGlyph size="1.62cqw" />}
+                      {tile.kind === "utility" && !isVertical && <span style={{ fontSize: "1.62cqw", lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
                       <div
                         style={{
                           fontSize: nameFont, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.15,
-                          overflow: "hidden", maxHeight: "100%", overflowWrap: "break-word",
-                          ...(isVertical ? { writingMode: "vertical-rl" as const } : {}),
+                          overflow: "hidden", maxHeight: "100%", maxWidth: "100%", overflowWrap: "break-word",
+                          ...(isVertical ? { writingMode: "vertical-rl" as const, height: "88%" } : {}),
                         }}
                       >{shortName}</div>
                       {tile.kind === "place" && group && !owner && (
@@ -2174,7 +2256,7 @@ export default function Page() {
             .rich-right { order: 2; width: 100%; }
             .rich-left { order: 3; width: 100%; }
             .board { grid-template-columns: 52px repeat(9, minmax(0, 1fr)) 52px; grid-template-rows: 52px repeat(9, minmax(0, 1fr)) 52px; }
-            .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; }
+            .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; height: 120px !important; }
             .centre-log .log-line:nth-child(n+7) { display: none; }
           }
         `}</style>
@@ -2268,9 +2350,12 @@ export default function Page() {
                     </>
                   ) : (
                     <>
-                      <div className="dice-wrap" style={{ display: "flex", gap: 0, marginTop: 10, flexShrink: 0 }}>
-                        <Die value={3} rolling={false} variant={1} />
-                        <Die value={4} rolling={false} variant={2} />
+                      {/* Decorative dice: same reserved box as the game centre
+                          (90px settled dice in a 132px wrap) so the tilted
+                          cubes never cover the Start Game button below. */}
+                      <div className="dice-wrap" style={{ display: "flex", gap: 0, marginTop: 6, flexShrink: 0, height: 132, alignItems: "center", justifyContent: "center" }}>
+                        <Die value={3} rolling={false} variant={1} size={90} />
+                        <Die value={4} rolling={false} variant={2} size={90} />
                       </div>
                       <div style={{ position: "relative", marginTop: 6 }}>
                         {startTip && (
@@ -2501,7 +2586,7 @@ export default function Page() {
           .rich-left { order: 3; width: 100%; }
           .board { grid-template-columns: 52px repeat(9, minmax(0, 1fr)) 52px; grid-template-rows: 52px repeat(9, minmax(0, 1fr)) 52px; }
           /* Small screens: the centre cell is short, so shrink the dice and show fewer log lines instead of clipping them. */
-          .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; }
+          .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; height: 120px !important; }
           .centre-log .log-line:nth-child(n+7) { display: none; }
         }
       `}</style>
@@ -2578,9 +2663,14 @@ export default function Page() {
                   ◷ {Math.floor(turnLeft / 60)}:{String(turnLeft % 60).padStart(2, "0")}
                 </div>
               )}
-              <div className="dice-wrap" style={{ display: "flex", gap: 0, marginTop: 10, flexShrink: 0 }}>
-                <Die value={diceShow[0]} rolling={rolling} variant={1} />
-                <Die value={diceShow[1]} rolling={rolling} variant={2} />
+              {/* Dice: the tilted 3D cubes' visual bounding box is bigger than
+                  their layout box, so the wrap reserves the full box — 140px
+                  dice while rolling (~200px wrap), shrinking to 90px once
+                  settled (~132px wrap) so the dice never cover the timer,
+                  buttons, "is playing" line or log. */}
+              <div className="dice-wrap" style={{ display: "flex", gap: 0, marginTop: 6, flexShrink: 0, height: rolling ? 200 : 132, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
+                <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} />
+                <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} />
               </div>
               {/* Buy under the dice (Richup): after landing on an unowned property the
                   human buys from here — purple "Buy for ৳X", plus a grey "Auction"
@@ -2632,7 +2722,9 @@ export default function Page() {
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && pending?.type === "card" && (
                 <div style={{ fontSize: 12, color: "#9a9ab8", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
+              {/* Narrowed to 300px so the 180px card banners at the board's
+                  edges end before the log starts and never cover it. */}
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 300, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
                 {game.log.slice(0, 9).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
                   return (
@@ -2700,7 +2792,9 @@ export default function Page() {
               style={{
                 position: "absolute",
                 zIndex: 30,
-                width: 250,
+                // 180px wide: with the centre log narrowed to 300px the banner
+                // ends before the log starts, so it never covers the log.
+                width: 180,
                 maxWidth: "46%",
                 borderRadius: 12,
                 padding: "12px 16px",
