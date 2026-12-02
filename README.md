@@ -15,6 +15,10 @@ all 8 divisions of Bangladesh. Default board: **Dhaka**.
 - Play against 1–3 bots. Choose a division on the setup screen to rebuild
   the whole board with that division's places.
 
+## Screenshot
+
+![Monopoly Bangladesh setup screen](screenshot.png)
+
 ## Run locally
 
 ```bash
