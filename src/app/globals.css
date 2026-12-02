@@ -13,21 +13,21 @@ a { color: #7c5cff; }
 ::-webkit-scrollbar-thumb { background: #3a3a6e; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-@keyframes diceShake {
-  0% { transform: translate(0, 0) rotate(-8deg); }
-  20% { transform: translate(-3px, 2px) rotate(6deg); }
-  40% { transform: translate(3px, -2px) rotate(-10deg); }
-  60% { transform: translate(-2px, -3px) rotate(8deg); }
-  80% { transform: translate(2px, 3px) rotate(-5deg); }
-  100% { transform: translate(0, 0) rotate(-8deg); }
+@keyframes diceTumble {
+  0% { transform: perspective(520px) rotateX(-32deg) rotateY(24deg) rotate(-18deg); }
+  20% { transform: perspective(520px) rotateX(28deg) rotateY(-32deg) rotate(16deg); }
+  40% { transform: perspective(520px) rotateX(-24deg) rotateY(38deg) rotate(-12deg); }
+  60% { transform: perspective(520px) rotateX(34deg) rotateY(-18deg) rotate(20deg); }
+  80% { transform: perspective(520px) rotateX(-14deg) rotateY(22deg) rotate(-8deg); }
+  100% { transform: perspective(520px) rotateX(0deg) rotateY(0deg) rotate(0deg); }
 }
-@keyframes diceShake2 {
-  0% { transform: translate(0, 0) rotate(7deg); }
-  20% { transform: translate(3px, -2px) rotate(-6deg); }
-  40% { transform: translate(-3px, 2px) rotate(10deg); }
-  60% { transform: translate(2px, 3px) rotate(-8deg); }
-  80% { transform: translate(-2px, -3px) rotate(5deg); }
-  100% { transform: translate(0, 0) rotate(7deg); }
+@keyframes diceTumble2 {
+  0% { transform: perspective(520px) rotateX(30deg) rotateY(-26deg) rotate(16deg); }
+  20% { transform: perspective(520px) rotateX(-28deg) rotateY(30deg) rotate(-14deg); }
+  40% { transform: perspective(520px) rotateX(22deg) rotateY(-36deg) rotate(12deg); }
+  60% { transform: perspective(520px) rotateX(-32deg) rotateY(16deg) rotate(-18deg); }
+  80% { transform: perspective(520px) rotateX(16deg) rotateY(-20deg) rotate(8deg); }
+  100% { transform: perspective(520px) rotateX(0deg) rotateY(0deg) rotate(0deg); }
 }
 @keyframes popIn {
   0% { transform: scale(0.96); }
@@ -41,7 +41,7 @@ a { color: #7c5cff; }
 @keyframes deltaFade {
   0% { opacity: 1; transform: translateY(0); }
   75% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(-14px); }
 }
 @keyframes tileGlow {
   0% { box-shadow: 0 0 0 0 rgba(168, 255, 62, 0.9), 0 0 18px 4px rgba(168, 255, 62, 0.55); }
@@ -55,8 +55,8 @@ a { color: #7c5cff; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.dice-shake { animation: diceShake 0.6s ease-in-out; }
-.dice-shake2 { animation: diceShake2 0.6s ease-in-out; }
+.dice-tumble { animation: diceTumble 4s ease-in-out; }
+.dice-tumble2 { animation: diceTumble2 4s ease-in-out; }
 .modal-pop { animation: popIn 0.14s ease-out; }
 .house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
 .tile-glow { animation: tileGlow 2s ease-out forwards; background-color: #a8ff3e !important; }
@@ -64,6 +64,31 @@ a { color: #7c5cff; }
 .log-line { animation: logIn 0.25s ease-out; }
 .delta-float { animation: deltaFade 2s ease-out forwards; }
 .toast-in { animation: toastIn 0.2s ease-out; }
+
+/* Surprise/Treasure card banner: blue-to-purple gradient, pops in at the top-centre of the board. */
+@keyframes cardBannerIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(-12px) scale(0.96); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+}
+.card-banner-pop { animation: cardBannerIn 0.25s ease-out; }
+
+/* Deed panel: slides in from the right over the board's right-edge tiles. */
+@keyframes deedSlideIn {
+  from { opacity: 0.4; transform: translateX(40px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.deed-panel-in { animation: deedSlideIn 0.18s ease-out; }
+
+/* Game over screen: gentle pop-in. */
+.gameover-pop { animation: popIn 0.2s ease-out; }
+
+/* Confetti: dense small multicoloured pieces falling top-to-bottom, drifting sideways. */
+@keyframes confettiFall {
+  0% { transform: translate3d(0, -5vh, 0) rotate(0deg); opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translate3d(var(--drift, 40px), 105vh, 0) rotate(720deg); opacity: 0.85; }
+}
+.confetti-piece { position: absolute; top: -12px; animation: confettiFall 8s linear forwards; }
 
 /* Richup trade sliders: thin purple track, white round thumb. */
 input[type="range"].trade-slider {
