@@ -14,7 +14,7 @@ a { color: #7c5cff; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* Real 3D dice: the cube flips once — at most one full extra turn (amounts come
-   from --sx/--sy/--tx/--ty set on the cube) plus a small hop, ~1.8s, easing
+   from --sx/--sy/--tx/--ty set on the cube) plus a small hop, ~1s, easing
    out to land exactly on the rolled face. Die 1 flips on X, die 2 on Y. */
 @keyframes dieFlip1 {
   0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
@@ -32,8 +32,8 @@ a { color: #7c5cff; }
   84% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.94)) rotateY(calc(var(--sy) + var(--ty) * 0.9)) translateY(-2px); }
   100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
-.die-flip1 { animation: dieFlip1 1.8s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 1.8s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip1 { animation: dieFlip1 1s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 1s cubic-bezier(.2,.55,.25,1) both; }
 /* Ground shadow under a die: shrinks and fades while the die is in the air. */
 @keyframes dieShadow {
   0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.55; }
@@ -41,7 +41,7 @@ a { color: #7c5cff; }
   55% { transform: translateX(-50%) scale(0.82); opacity: 0.36; }
   80% { transform: translateX(-50%) scale(0.93); opacity: 0.46; }
 }
-.die-shadow { animation: dieShadow 1.8s cubic-bezier(.2,.55,.25,1) both; }
+.die-shadow { animation: dieShadow 1s cubic-bezier(.2,.55,.25,1) both; }
 @keyframes popIn {
   0% { transform: scale(0.96); }
   60% { transform: scale(1.01); }
@@ -68,8 +68,8 @@ a { color: #7c5cff; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.die-flip1 { animation: dieFlip1 1.8s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 1.8s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip1 { animation: dieFlip1 1s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 1s cubic-bezier(.2,.55,.25,1) both; }
 .modal-pop { animation: popIn 0.14s ease-out; }
 .house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
 .tile-glow { animation: tileGlow 2s ease-out forwards; background-color: #a8ff3e !important; }
@@ -78,19 +78,25 @@ a { color: #7c5cff; }
 .delta-float { animation: deltaFade 2s ease-out forwards; }
 .toast-in { animation: toastIn 0.2s ease-out; }
 
-/* Surprise/Treasure card banner: blue-to-purple gradient, pops in at the top-centre of the board. */
-@keyframes cardBannerIn {
-  from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.96); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+/* Surprise/Treasure card banners: Richup puts Surprise on the LEFT side of the
+   board and Treasure at the BOTTOM-RIGHT; both stay until closed with the X. */
+@keyframes cardBannerLeftIn {
+  from { opacity: 0; transform: translateY(-50%) scale(0.96); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
 }
-.card-banner-pop { animation: cardBannerIn 0.25s ease-out; }
+@keyframes cardBannerRightIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+.card-banner-left { animation: cardBannerLeftIn 0.25s ease-out; }
+.card-banner-right { animation: cardBannerRightIn 0.25s ease-out; }
 
-/* Deed panel: slides in from the right over the board's right-edge tiles. */
-@keyframes deedSlideIn {
-  from { opacity: 0.4; transform: translateX(40px); }
-  to { opacity: 1; transform: translateX(0); }
+/* Deed card: floating pop-up next to the clicked tile. */
+@keyframes deedCardIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
 }
-.deed-panel-in { animation: deedSlideIn 0.18s ease-out; }
+.deed-card-pop { animation: deedCardIn 0.15s ease-out; }
 
 /* Game over screen: gentle pop-in. */
 .gameover-pop { animation: popIn 0.2s ease-out; }
