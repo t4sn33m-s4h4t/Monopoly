@@ -53,6 +53,7 @@ type TurnPhase = "needRoll" | "jailAction" | "await" | "done" | "over";
 
 interface GameState {
   divisionId: string;
+  boardMap: "division" | "all"; // "all" = All Divisions board (one group per division)
   board: Tile[];
   players: Player[];
   tiles: TileState[];
@@ -81,6 +82,64 @@ interface GameState {
 
 const PLAYER_COLORS = ["#f6c90e", "#8b5cf6", "#2ec4b6", "#ef476f"];
 const BOT_NAMES = ["Rahim", "Karim", "Sakib"];
+
+/* ============================== "All Divisions" board ============================== */
+// Richup groups its 22 cities by country; here the same idea groups them by
+// division: one colour group per division, flagship cities from all 8.
+// Group sizes 2,3,3,3,3,3,3,2 = 22, matching the 8 GROUPS price tiers.
+// Each city keeps the price it already has in its own division (looked up in
+// divisions.ts); a division capital with no place entry under its own name
+// falls back to its new group's slot price.
+const CITY_ALIASES: Record<string, string> = {
+  Jessore: "Jashore",
+  Chattogram: "Chattogram Port",
+};
+const ALL_DIVISION_GROUPS: { division: Division; cities: string[] }[] = [
+  { division: getDivision("dhaka"), cities: ["Gulshan", "Dhanmondi"] },
+  { division: getDivision("chattogram"), cities: ["Cox's Bazar", "Chattogram", "Bandarban"] },
+  { division: getDivision("sylhet"), cities: ["Sylhet", "Sreemangal", "Jaflong"] },
+  { division: getDivision("khulna"), cities: ["Khulna", "Jessore", "Satkhira"] },
+  { division: getDivision("rajshahi"), cities: ["Rajshahi", "Bogura", "Pabna"] },
+  { division: getDivision("barishal"), cities: ["Barishal", "Kuakata", "Patuakhali"] },
+  { division: getDivision("rangpur"), cities: ["Rangpur", "Dinajpur", "Thakurgaon"] },
+  { division: getDivision("mymensingh"), cities: ["Mymensingh", "Jamalpur"] },
+];
+/** The price a city already has in its own division (same group math as buildBoard). */
+function cityPriceInDivision(div: Division, name: string): number | null {
+  const idx = div.places.indexOf(name);
+  if (idx < 0) return null;
+  let offset = idx;
+  for (let g = 0; g < GROUPS.length; g++) {
+    if (offset < GROUPS[g].prices.length) return GROUPS[g].prices[offset];
+    offset -= GROUPS[g].prices.length;
+  }
+  return null;
+}
+/** City -> price it keeps on the All Divisions board. */
+const ALL_CITY_PRICE: Record<string, number> = {};
+/** City -> the division it comes from (shown in the deed panel). */
+const ALL_CITY_DIVISION: Record<string, string> = {};
+ALL_DIVISION_GROUPS.forEach((g, gi) => {
+  g.cities.forEach((city, si) => {
+    ALL_CITY_PRICE[city] = cityPriceInDivision(g.division, CITY_ALIASES[city] ?? city) ?? GROUPS[gi].prices[si];
+    ALL_CITY_DIVISION[city] = g.division.name;
+  });
+});
+const ALL_DIVISION: Division = {
+  id: "all",
+  name: "All Divisions",
+  tagline: "One group per division — flagship cities from all 8 divisions",
+  places: ALL_DIVISION_GROUPS.flatMap((g) => g.cities),
+  transports: getDivision("dhaka").transports,
+  utilities: getDivision("dhaka").utilities,
+};
+function buildAllDivisionsBoard(): Tile[] {
+  const tiles = buildBoard(ALL_DIVISION);
+  for (const t of tiles) {
+    if (t.kind === "place") t.price = ALL_CITY_PRICE[t.name] ?? t.price;
+  }
+  return tiles;
+}
 const PASS_GO = 200;
 const LAND_GO = 300; // Richup (latest video, Dec 2026): passing START pays ৳200, landing exactly on START pays ৳300
 const JAIL_FINE = 50;
@@ -423,7 +482,7 @@ function applyCardEffect(g: GameState, pid: number, card: Card) {
     }
     case "jailCard": {
       p.jailCards += 1;
-      log(g, `${p.name} now holds a ${card.title} card.`);
+      log(g, `${p.name} now holds a ${card.title.endsWith("Card") ? card.title : `${card.title} card`}.`);
       g.turnPhase = endLandingPhase(g);
       return;
     }
@@ -486,6 +545,7 @@ function applyCardEffect(g: GameState, pid: number, card: Card) {
 export default function Page() {
   const [game, setGame] = useState<GameState | null>(null);
   const [divisionId, setDivisionId] = useState("dhaka");
+  const [boardMap, setBoardMap] = useState<"division" | "all">("division");
   const [playerName, setPlayerName] = useState("Tasneem");
   const [botCount, setBotCount] = useState(3);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
@@ -591,6 +651,8 @@ export default function Page() {
 
   function startGame() {
     const div = getDivision(divisionId);
+    const board = boardMap === "all" ? buildAllDivisionsBoard() : buildBoard(div);
+    const boardLabel = boardMap === "all" ? "All Divisions" : div.name;
     const players: Player[] = [
       { id: 0, name: playerName.trim() || "You", color: PLAYER_COLORS[0], isBot: false, money: startCash, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, turns: 0 },
     ];
@@ -604,8 +666,9 @@ export default function Page() {
     setGameOverHidden(false);
     setNegTip(false);
     setGame({
-      divisionId: div.id,
-      board: buildBoard(div),
+      divisionId: boardMap === "all" ? "all" : div.id,
+      boardMap,
+      board,
       players,
       tiles: Array.from({ length: 40 }, () => ({ owner: null, houses: 0, mortgaged: false })),
       turn: startTurn,
@@ -616,7 +679,7 @@ export default function Page() {
       seq: 1,
       log: [
         ...(startTurn !== 0 ? [`${players[startTurn].name} goes first.`] : []),
-        `Game started on the ${div.name} board. Everyone starts with ${fmt(startCash)}.`,
+        `Game started on the ${boardLabel} board. Everyone starts with ${fmt(startCash)}.`,
       ],
       winner: null,
       treasureDeck: shuffle(TREASURE_CARDS),
@@ -711,7 +774,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 4000);
+    }, 1800);
   }
 
   function jailRoll() {
@@ -759,7 +822,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 4000);
+    }, 1800);
   }
 
   function payJailFine() {
@@ -1320,7 +1383,7 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.pending]);
 
-  const div: Division = game ? getDivision(game.divisionId) : getDivision(divisionId);
+  const div: Division = game ? (game.boardMap === "all" ? ALL_DIVISION : getDivision(game.divisionId)) : (boardMap === "all" ? ALL_DIVISION : getDivision(divisionId));
   const current = game ? game.players[game.turn] : null;
   const humanTurn = !!game && !!current && !current.isBot && game.winner === null;
 
@@ -1338,26 +1401,68 @@ export default function Page() {
             <p style={{ color: "#9aa3c7", margin: "12px 0 0", fontSize: 14 }}>Buy places, charge rent, build houses and hotels — bankrupt your rivals and be the last one standing.</p>
           </div>
 
-          <h2 style={{ color: "#ffffff", fontSize: 17, margin: "0 0 6px" }}>1. Choose your division</h2>
-          <p style={{ color: "#9aa3c7", marginTop: 0, fontSize: 13 }}>The whole board rebuilds with that division&apos;s places. Dhaka is selected by default.</p>
-          <div className="setup-grid">
-            {DIVISIONS.map((d) => (
-              <button
-                key={d.id}
-                onClick={() => setDivisionId(d.id)}
-                style={{
-                  textAlign: "left", padding: 14, borderRadius: 10,
-                  border: divisionId === d.id ? "2px solid #7c5cff" : "2px solid #2c2c5e",
-                  background: divisionId === d.id ? "#2a2a55" : "#23234d",
-                  color: "#eef1f8",
-                }}
-              >
-                <div style={{ fontWeight: 700, fontSize: 16 }}>{d.name}{divisionId === d.id ? "  ✓" : ""}</div>
-                <div style={{ color: "#9aa3c7", fontSize: 13, marginTop: 4 }}>{d.tagline}</div>
-                <div style={{ color: "#6f78a8", fontSize: 12, marginTop: 6 }}>22 places · 4 transports · 2 utilities</div>
-              </button>
-            ))}
+          <h2 style={{ color: "#ffffff", fontSize: 17, margin: "0 0 6px" }}>1. Board map</h2>
+          <p style={{ color: "#9aa3c7", marginTop: 0, fontSize: 13 }}>One division&apos;s places, or All Divisions — one colour group per division, like the countries group the cities in Richup.</p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 12 }}>
+            <button
+              onClick={() => setBoardMap("division")}
+              style={{
+                flex: 1, minWidth: 200, textAlign: "left", padding: 14, borderRadius: 10,
+                border: boardMap === "division" ? "2px solid #7c5cff" : "2px solid #2c2c5e",
+                background: boardMap === "division" ? "#2a2a55" : "#23234d",
+                color: "#eef1f8",
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 16 }}>One division{boardMap === "division" ? "  ✓" : ""}</div>
+              <div style={{ color: "#9aa3c7", fontSize: 13, marginTop: 4 }}>The board uses one division&apos;s 22 places. Dhaka is selected by default.</div>
+            </button>
+            <button
+              onClick={() => setBoardMap("all")}
+              style={{
+                flex: 1, minWidth: 200, textAlign: "left", padding: 14, borderRadius: 10,
+                border: boardMap === "all" ? "2px solid #7c5cff" : "2px solid #2c2c5e",
+                background: boardMap === "all" ? "#2a2a55" : "#23234d",
+                color: "#eef1f8",
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 16 }}>All Divisions{boardMap === "all" ? "  ✓" : ""}</div>
+              <div style={{ color: "#9aa3c7", fontSize: 13, marginTop: 4 }}>Flagship cities from all 8 divisions — one colour group per division.</div>
+            </button>
           </div>
+          {boardMap === "division" ? (
+            <>
+              <p style={{ color: "#9aa3c7", marginTop: 0, fontSize: 13 }}>Choose your division — the whole board rebuilds with that division&apos;s places.</p>
+              <div className="setup-grid">
+                {DIVISIONS.map((d) => (
+                  <button
+                    key={d.id}
+                    onClick={() => setDivisionId(d.id)}
+                    style={{
+                      textAlign: "left", padding: 14, borderRadius: 10,
+                      border: divisionId === d.id ? "2px solid #7c5cff" : "2px solid #2c2c5e",
+                      background: divisionId === d.id ? "#2a2a55" : "#23234d",
+                      color: "#eef1f8",
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: 16 }}>{d.name}{divisionId === d.id ? "  ✓" : ""}</div>
+                    <div style={{ color: "#9aa3c7", fontSize: 13, marginTop: 4 }}>{d.tagline}</div>
+                    <div style={{ color: "#6f78a8", fontSize: 12, marginTop: 6 }}>22 places · 4 transports · 2 utilities</div>
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {ALL_DIVISION_GROUPS.map((g, gi) => (
+                <div key={g.division.id} style={{ display: "flex", alignItems: "center", gap: 10, background: "#23234d", borderRadius: 10, padding: "10px 14px" }}>
+                  <span style={{ width: 14, height: 14, borderRadius: 4, background: GROUPS[gi].color, flexShrink: 0 }} />
+                  <span style={{ fontWeight: 700, color: "#fff", fontSize: 14, minWidth: 96 }}>{g.division.name}</span>
+                  <span style={{ color: "#9aa3c7", fontSize: 13 }}>{g.cities.join(" · ")}</span>
+                </div>
+              ))}
+              <p style={{ color: "#6f78a8", fontSize: 12, margin: "2px 0 0" }}>Transports and utilities stay Dhaka&apos;s (airport, railway, launch, bus, DESCO, WASA). Each city keeps its price from its own division.</p>
+            </div>
+          )}
 
           <h2 style={{ color: "#ffffff", fontSize: 17, margin: "28px 0 10px" }}>2. Room settings</h2>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -1397,12 +1502,13 @@ export default function Page() {
           </div>
 
           <button onClick={startGame} style={{ marginTop: 28, width: "100%", padding: 16, fontSize: 17, fontWeight: 800, borderRadius: 10, border: "none", background: "#7c5cff", color: "#fff" }}>
-            Start Game — {getDivision(divisionId).name} Board
+            Start Game — {boardMap === "all" ? "All Divisions" : getDivision(divisionId).name} Board
           </button>
 
           <div style={{ marginTop: 24, background: "#23234d", border: "1px solid #2c2c5e", borderRadius: 12, padding: 18 }}>
             <h3 style={{ margin: "0 0 10px", color: "#fff", fontSize: 15 }}>How to play</h3>
             <ul style={{ margin: 0, paddingLeft: 20, color: "#c6cfe6", lineHeight: 1.7, fontSize: 14 }}>
+              <li>Board map: one division, or All Divisions — one colour group per division (Dhaka brown, Chattogram light blue, Sylhet pink, Khulna orange, Rajshahi red, Barishal yellow, Rangpur green, Mymensingh dark blue).</li>
               <li>Everyone starts with {fmt(startCash)}. Passing START collects ৳200; landing exactly on START collects ৳300.</li>
               <li>Taxes go into the Vacation pot (starts at ৳50) — land on Vacation to collect everything in it.</li>
               <li>Room settings are chosen before the game starts: Auction, x2 rent on full sets and Vacation cash are all on by default.</li>
@@ -1494,6 +1600,10 @@ export default function Page() {
         .rich-centre { flex: 1 1 auto; min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
         .rich-right { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
         .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: 780px; background: #0d0d24; }
+        /* Centre stack: dice, buttons and the "is playing" line never shrink;
+           the log takes the leftover height and is always fully visible. */
+        .board-centre > div { flex-shrink: 0; }
+        .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow: hidden; }
         .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: visible; }
         .tile:hover { outline: 2px solid #a8ff3e; z-index: 3; }
         @media (max-width: 900px) {
@@ -1503,7 +1613,7 @@ export default function Page() {
           .rich-left { order: 3; width: 100%; }
           .board { grid-template-columns: 52px repeat(9, minmax(0, 1fr)) 52px; grid-template-rows: 52px repeat(9, minmax(0, 1fr)) 52px; }
           /* Small screens: the centre cell is short, so shrink the dice and show fewer log lines instead of clipping them. */
-          .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -36px; }
+          .dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; }
           .centre-log .log-line:nth-child(n+4) { display: none; }
         }
       `}</style>
@@ -1600,7 +1710,7 @@ export default function Page() {
               const shortName = tileShortName(tile);
               // Fluid type: the board is 780px at most, so 1cqw = 7.8px there and
               // the text shrinks in proportion on smaller boards instead of spilling out.
-              const namePx = isVertical ? Math.max(7, Math.min(11, 98 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 13 ? 10.5 : 12;
+              const namePx = isVertical ? Math.max(7, Math.min(11, 90 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 11 ? 10.5 : 12;
               const nameFont = `${(namePx / 7.8).toFixed(2)}cqw`;
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.taxAmount !== undefined ? fmt(tile.taxAmount) : null;
               const pillStyle: React.CSSProperties =
@@ -1715,8 +1825,8 @@ export default function Page() {
             })}
 
             {/* CENTRE */}
-            <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "18px 12px 10px", textAlign: "center", overflow: "hidden" }}>
-              <div className="dice-wrap" style={{ display: "flex", gap: 26, marginTop: 30 }}>
+            <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
+              <div className="dice-wrap" style={{ display: "flex", gap: 18, marginTop: 10, flexShrink: 0 }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} />
               </div>
@@ -1771,7 +1881,7 @@ export default function Page() {
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && pending?.type === "card" && (
                 <div style={{ fontSize: 12, color: "#9aa3c7", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460 }}>
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
                 {game.log.slice(0, 6).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
                   return (
@@ -1797,6 +1907,9 @@ export default function Page() {
                   <div style={{ padding: 16, fontSize: 14, overflowWrap: "break-word" }}>
                     {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
                     <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
+                    {selTile.kind === "place" && game.boardMap === "all" && ALL_CITY_DIVISION[selTile.name] && (
+                      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Division</span><b>{ALL_CITY_DIVISION[selTile.name]}</b></div>
+                    )}
                     {selState.mortgaged && <div style={{ color: "#ff5f5f", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
                     {selTile.kind === "place" && selTile.rentLevels && (
                       <div style={{ marginTop: 10 }}>
@@ -1830,7 +1943,7 @@ export default function Page() {
               </>
             )}
           </div>
-          <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{div.name} Division · {div.tagline} · Click any tile to see its deed</div>
+          <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{game.boardMap === "all" ? "All Divisions" : `${div.name} Division`} · {div.tagline} · Click any tile to see its deed</div>
         </div>
 
         {/* RIGHT SIDEBAR */}
@@ -2333,27 +2446,27 @@ const DIE_REST: Record<number, { x: number; y: number }> = {
 function DieFace({ value }: { value: number }) {
   const active = new Set(DIE_PIPS[value] ?? [4]);
   const faceTransform: Record<number, string> = {
-    1: "rotateY(0deg) translateZ(55px)",
-    6: "rotateY(180deg) translateZ(55px)",
-    2: "rotateY(90deg) translateZ(55px)",
-    5: "rotateY(-90deg) translateZ(55px)",
-    3: "rotateX(90deg) translateZ(55px)",
-    4: "rotateX(-90deg) translateZ(55px)",
+    1: "rotateY(0deg) translateZ(36px)",
+    6: "rotateY(180deg) translateZ(36px)",
+    2: "rotateY(90deg) translateZ(36px)",
+    5: "rotateY(-90deg) translateZ(36px)",
+    3: "rotateX(90deg) translateZ(36px)",
+    4: "rotateX(-90deg) translateZ(36px)",
   };
   return (
     <div
       style={{
-        position: "absolute", inset: 0, borderRadius: 22,
+        position: "absolute", inset: 0, borderRadius: 14,
         background: "linear-gradient(145deg, #ffffff 0%, #e8e8f2 60%, #cfcfdd 100%)",
         boxShadow: "inset 0 -4px 0 rgba(0,0,0,0.10), inset 0 2px 0 rgba(255,255,255,0.9)",
         display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
-        padding: 18,
+        padding: 12,
         transform: faceTransform[value],
       }}
     >
       {Array.from({ length: 9 }).map((_, i) => (
         <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-          {active.has(i) && <span style={{ width: 17, height: 17, borderRadius: "50%", background: "#111", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }} />}
+          {active.has(i) && <span style={{ width: 11, height: 11, borderRadius: "50%", background: "#111", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }} />}
         </span>
       ))}
     </div>
@@ -2361,33 +2474,34 @@ function DieFace({ value }: { value: number }) {
 }
 
 /**
- * Large white 3D die: a real CSS cube (6 faces, opposite faces sum to 7) inside
- * a perspective scene. On a roll it tumbles with several full spins on X and Y
- * plus a hop in the air, ~4s, easing out to land exactly on the rolled face —
- * no face-swapping, the faces really turn over in 3D. The two dice spin
- * different amounts and directions. At rest the cube sits tilted in 3D.
+ * White 3D die (72px): a real CSS cube (6 faces, opposite faces sum to 7) inside
+ * a perspective scene. On a roll it flips once — at most one full extra turn
+ * on one axis — plus a small hop, ~1.8s, easing out to land exactly on the
+ * rolled face. The two dice flip on different axes. At rest the cube sits
+ * tilted in 3D. Kept small on purpose so the dice never cover the log below.
  */
 function Die({ value, rolling, variant }: { value: number; rolling: boolean; variant: 1 | 2 }) {
   const prevRef = useRef(value);
   useEffect(() => { if (!rolling) prevRef.current = value; }, [rolling, value]);
   const start = DIE_REST[prevRef.current] ?? DIE_REST[1];
   const end = DIE_REST[value] ?? DIE_REST[1];
-  // Total spin from the previous rest pose to the new one, plus whole extra turns
-  // (die 1: +3 on X / +2 on Y; die 2: −2 on X / +3 on Y) so the cube really flips.
-  const spinsX = variant === 1 ? 3 : -2;
-  const spinsY = variant === 1 ? 2 : 3;
+  // Total spin from the previous rest pose to the new one, plus at most one
+  // whole extra turn (die 1 flips on X, die 2 flips on Y) so the cube turns
+  // over once instead of spinning many times.
+  const spinsX = variant === 1 ? 1 : 0;
+  const spinsY = variant === 1 ? 0 : 1;
   const totalX = end.x - start.x + 360 * spinsX;
   const totalY = end.y - start.y + 360 * spinsY;
   return (
-    <div style={{ width: 110, height: 110, perspective: "900px", position: "relative" }}>
+    <div style={{ width: 72, height: 72, perspective: "600px", position: "relative" }}>
       <div
         className={rolling ? "die-shadow" : undefined}
-        style={{ position: "absolute", left: "50%", bottom: -16, width: 84, height: 14, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.55), rgba(0,0,0,0) 70%)", transform: "translateX(-50%)" }}
+        style={{ position: "absolute", left: "50%", bottom: -10, width: 56, height: 10, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.55), rgba(0,0,0,0) 70%)", transform: "translateX(-50%)" }}
       />
       <div
         className={rolling ? (variant === 1 ? "die-flip1" : "die-flip2") : undefined}
         style={{
-          width: 110, height: 110, position: "relative", transformStyle: "preserve-3d",
+          width: 72, height: 72, position: "relative", transformStyle: "preserve-3d",
           transform: `rotateX(${end.x}deg) rotateY(${end.y}deg)`,
           "--sx": `${start.x}deg`,
           "--sy": `${start.y}deg`,
