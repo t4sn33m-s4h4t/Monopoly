@@ -70,7 +70,7 @@ interface GameState {
   botActed: boolean;
 }
 
-const PLAYER_COLORS = ["#e63946", "#2a9d8f", "#4361ee", "#f4a261"];
+const PLAYER_COLORS = ["#f6c90e", "#8b5cf6", "#2ec4b6", "#ef476f"];
 const BOT_NAMES = ["Rahim", "Karim", "Sakib"];
 const START_MONEY = 1500;
 const PASS_GO = 200;
@@ -265,14 +265,15 @@ function endLandingPhase(g: GameState): TurnPhase {
 }
 
 function boardPos(i: number): { row: number; col: number } {
-  if (i === 0) return { row: 11, col: 11 };
-  if (i >= 1 && i <= 9) return { row: 11, col: 11 - i };
-  if (i === 10) return { row: 11, col: 1 };
-  if (i >= 11 && i <= 19) return { row: 21 - i, col: 1 };
-  if (i === 20) return { row: 1, col: 1 };
-  if (i >= 21 && i <= 29) return { row: 1, col: i - 19 };
-  if (i === 30) return { row: 1, col: 11 };
-  return { row: i - 29, col: 11 };
+  // Richup orientation: START top-left, Jail top-right, Vacation bottom-right, Go to Jail bottom-left.
+  if (i === 0) return { row: 1, col: 1 };
+  if (i >= 1 && i <= 9) return { row: 1, col: 1 + i };
+  if (i === 10) return { row: 1, col: 11 };
+  if (i >= 11 && i <= 19) return { row: i - 9, col: 11 };
+  if (i === 20) return { row: 11, col: 11 };
+  if (i >= 21 && i <= 29) return { row: 11, col: 31 - i };
+  if (i === 30) return { row: 11, col: 1 };
+  return { row: 41 - i, col: 1 };
 }
 
 /* ================= Landing resolution ================= */
@@ -1127,14 +1128,14 @@ export default function Page() {
   /* ============================== Render: setup ============================== */
   if (!game) {
     return (
-      <div style={{ minHeight: "100vh", background: "#12122b", padding: "24px 16px 48px" }}>
+      <div style={{ minHeight: "100vh", background: "#0a0a1a", padding: "24px 16px 48px" }}>
         <style>{`
           .setup-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
         `}</style>
         <div style={{ maxWidth: 960, margin: "0 auto" }}>
           <div style={{ textAlign: "center", marginBottom: 24 }}>
             <div style={{ fontSize: 34, fontWeight: 900, color: "#ffffff", letterSpacing: 1 }}>MONOPOLY</div>
-            <div style={{ fontSize: 13, letterSpacing: 6, color: "#2dd4bf", fontWeight: 700, marginTop: 2 }}>BANGLADESH</div>
+            <div style={{ fontSize: 13, letterSpacing: 6, color: "#a78bfa", fontWeight: 800, marginTop: 2 }}>BANGLADESH</div>
             <p style={{ color: "#9aa3c7", margin: "12px 0 0", fontSize: 14 }}>Buy places, charge rent, build houses and hotels — bankrupt your rivals and be the last one standing.</p>
           </div>
 
@@ -1148,7 +1149,7 @@ export default function Page() {
                 style={{
                   textAlign: "left", padding: 14, borderRadius: 10,
                   border: divisionId === d.id ? "2px solid #7c5cff" : "2px solid #2c2c5e",
-                  background: divisionId === d.id ? "#2a2a55" : "#1e1e42",
+                  background: divisionId === d.id ? "#2a2a55" : "#23234d",
                   color: "#eef1f8",
                 }}
               >
@@ -1163,13 +1164,13 @@ export default function Page() {
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "flex-end" }}>
             <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 13, color: "#9aa3c7" }}>
               Your name
-              <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#1e1e42", color: "#fff", fontSize: 15, width: 200 }} />
+              <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={{ padding: "10px 12px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#23234d", color: "#fff", fontSize: 15, width: 200 }} />
             </label>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               <span style={{ fontSize: 13, color: "#9aa3c7" }}>Total players (you + bots)</span>
               <div style={{ display: "flex", gap: 8 }}>
                 {[2, 3, 4].map((n) => (
-                  <button key={n} onClick={() => setBotCount(n - 1)} style={{ padding: "10px 18px", borderRadius: 8, border: botCount === n - 1 ? "2px solid #7c5cff" : "2px solid #2c2c5e", background: botCount === n - 1 ? "#2a2a55" : "#1e1e42", color: "#fff", fontWeight: 700 }}>{n}</button>
+                  <button key={n} onClick={() => setBotCount(n - 1)} style={{ padding: "10px 18px", borderRadius: 8, border: botCount === n - 1 ? "2px solid #7c5cff" : "2px solid #2c2c5e", background: botCount === n - 1 ? "#2a2a55" : "#23234d", color: "#fff", fontWeight: 700 }}>{n}</button>
                 ))}
               </div>
             </div>
@@ -1179,12 +1180,12 @@ export default function Page() {
             Start Game — {getDivision(divisionId).name} Board
           </button>
 
-          <div style={{ marginTop: 24, background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 12, padding: 18 }}>
+          <div style={{ marginTop: 24, background: "#23234d", border: "1px solid #2c2c5e", borderRadius: 12, padding: 18 }}>
             <h3 style={{ margin: "0 0 10px", color: "#fff", fontSize: 15 }}>How to play</h3>
             <ul style={{ margin: 0, paddingLeft: 20, color: "#c6cfe6", lineHeight: 1.7, fontSize: 14 }}>
               <li>Everyone starts with ৳1500. Passing START collects ৳200.</li>
               <li>Roll two dice and move clockwise. Doubles = roll again; 3 doubles in a row sends you to Jail.</li>
-              <li>Land on an unowned place to buy it — or decline and it goes to auction, where bots bid against you.</li>
+              <li>Land on an unowned place to buy it — or decline and it goes to auction, where bots will bid against you.</li>
               <li>Other players pay you rent when they land on your places. Owning a full colour set doubles the rent.</li>
               <li>Own a full set to build houses (max 4, evenly), then a hotel. Click any tile to see its deed and build, sell or mortgage.</li>
               <li>Transport rent: ৳25 / ৳50 / ৳100 / ৳200 depending on how many you own. Utility rent: dice × 4, or × 10 if you own both.</li>
@@ -1208,69 +1209,112 @@ export default function Page() {
     barishal: "#0891b2", sylhet: "#16a34a", rangpur: "#7c3aed", mymensingh: "#ea580c",
   };
   const liveUrl = "https://monopoly-theta-nine.vercel.app";
+  const voteTarget = game.players.find((p) => p.isBot && !p.bankrupt && p.id === game.turn) ?? game.players.find((p) => p.isBot && !p.bankrupt) ?? null;
+  function copyLink() {
+    if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(liveUrl).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  /** Short tile name for the board (full name stays in the deed modal). */
+  function tileShortName(tile: Tile): string {
+    if (tile.kind === "transport") return tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
+    if (tile.kind === "utility") return tile.name.replace(" Electricity", "");
+    return tile.name;
+  }
+  function tileSide(tileId: number): "top" | "bottom" | "left" | "right" | "corner" {
+    const pos = boardPos(tileId);
+    if (pos.row === 1 && pos.col > 1 && pos.col < 11) return "top";
+    if (pos.row === 11 && pos.col > 1 && pos.col < 11) return "bottom";
+    if (pos.col === 1 && pos.row > 1 && pos.row < 11) return "left";
+    if (pos.col === 11 && pos.row > 1 && pos.row < 11) return "right";
+    return "corner";
+  }
+  /** Log line with player names coloured in their token colour. */
+  function coloredLog(line: string) {
+    if (!game) return line;
+    const names = game.players.map((p) => p.name).sort((a, b) => b.length - a.length);
+    const esc = names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (esc.length === 0) return line;
+    const parts = line.split(new RegExp(`(${esc.join("|")})`, "g"));
+    return parts.map((part, i) => {
+      const pl = game.players.find((p) => p.name === part);
+      return pl ? <b key={i} style={{ color: pl.color }}>{part}</b> : <span key={i}>{part}</span>;
+    });
+  }
 
   function discPos(tileId: number): React.CSSProperties {
+    // Flag disc straddles the tile's INNER edge, offset to the right/bottom side.
     const pos = boardPos(tileId);
-    if (pos.row === 11) return { top: -8, left: "50%", marginLeft: -8 };
-    if (pos.row === 1) return { bottom: -8, left: "50%", marginLeft: -8 };
-    if (pos.col === 1) return { right: -8, top: "50%", marginTop: -8 };
-    return { left: -8, top: "50%", marginTop: -8 };
+    if (pos.row === 11) return { top: -11, right: 2 };
+    if (pos.row === 1) return { bottom: -11, right: 2 };
+    if (pos.col === 1) return { right: -11, bottom: 2 };
+    return { left: -11, bottom: 2 };
   }
 
   return (
-    <div style={{ minHeight: "100vh", background: "#12122b", padding: "10px 12px 24px" }}>
+    <div style={{ minHeight: "100vh", background: "#0a0a1a", padding: "10px 12px 24px" }}>
       <style>{`
-        .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1360px; margin: 0 auto; }
-        .rich-left { width: 248px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 1; }
+        .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
+        .rich-left { width: 264px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 1; }
         .rich-centre { flex: 1 1 auto; min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; }
-        .rich-right { width: 272px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
-        .board { display: grid; grid-template-columns: repeat(11, 1fr); grid-template-rows: repeat(11, 1fr); aspect-ratio: 1 / 1; width: 100%; max-width: 720px; background: #0a0a18; }
-        .tile { background: #eceaf6; color: #1a1a2e; border: 1px solid #12122b; display: flex; flex-direction: column; overflow: visible; cursor: pointer; position: relative; padding: 0; z-index: 1; }
+        .rich-right { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
+        .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: 780px; background: #0d0d24; }
+        .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: visible; }
         .tile:hover { outline: 2px solid #a8ff3e; z-index: 3; }
-        .tileName { font-size: clamp(6px, 0.95vw, 10.5px); line-height: 1.1; font-weight: 600; padding: 2px 2px 0; text-align: center; overflow: hidden; }
-        .tilePrice { font-size: clamp(6px, 0.85vw, 9.5px); text-align: center; color: #55556e; }
         @media (max-width: 900px) {
           .rich-layout { flex-direction: column; }
           .rich-centre { order: 1; width: 100%; }
           .rich-right { order: 2; width: 100%; }
           .rich-left { order: 3; width: 100%; }
-          .tileName { font-size: 7px; }
-          .tilePrice { font-size: 6.5px; }
+          .board { grid-template-columns: 52px repeat(9, minmax(0, 1fr)) 52px; grid-template-rows: 52px repeat(9, minmax(0, 1fr)) 52px; }
         }
       `}</style>
 
       <div className="rich-layout">
         {/* LEFT SIDEBAR */}
         <div className="rich-left">
-          <div style={{ padding: "6px 4px 0" }}>
-            <div style={{ fontSize: 28, fontWeight: 900, color: "#ffffff", letterSpacing: 0.5, lineHeight: 1 }}>MONOPOLY</div>
-            <div style={{ fontSize: 11, letterSpacing: 4, color: "#2dd4bf", fontWeight: 700, marginTop: 3 }}>BANGLADESH</div>
-          </div>
-          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Share this game</div>
-            <div style={{ display: "flex", gap: 6 }}>
-              <input readOnly value={liveUrl} style={{ flex: 1, minWidth: 0, padding: "8px 9px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#12122b", color: "#9aa3c7", fontSize: 11 }} />
-              <button
-                onClick={() => {
-                  if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(liveUrl).catch(() => undefined);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-                style={{ padding: "8px 12px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}
-              >{copied ? "Copied!" : "Copy"}</button>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", padding: "6px 4px 0" }}>
+            <div>
+              <div style={{ fontSize: 28, fontWeight: 900, color: "#ffffff", letterSpacing: 0.5, lineHeight: 1 }}>MONOPOLY</div>
+              <div style={{ fontSize: 11, letterSpacing: 4, color: "#a78bfa", fontWeight: 800, marginTop: 3 }}>BANGLADESH</div>
+            </div>
+            <div style={{ display: "flex", gap: 6, marginTop: 2 }}>
+              <span title="Help" style={{ width: 26, height: 26, borderRadius: "50%", background: "#23234d", color: "#9aa3c7", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 13, fontWeight: 800, cursor: "pointer" }} onClick={() => showToast("Buy places, charge rent, build houses — bankrupt everyone else to win.")}>?</span>
+              <span title="Sound" style={{ width: 26, height: 26, borderRadius: "50%", background: "#23234d", color: "#9aa3c7", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: 13, cursor: "pointer" }} onClick={() => showToast("Sound is off in this version.")}>🔊</span>
             </div>
           </div>
-          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", minHeight: 260 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", marginBottom: 8 }}>Chat</div>
-            <div style={{ flex: 1, overflowY: "auto", maxHeight: 300, fontSize: 13, lineHeight: 1.5 }}>
+          <div style={{ background: "#23234d", borderRadius: 10, padding: 14 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", textAlign: "center", marginBottom: 10 }}>Share this game</div>
+            <div style={{ display: "flex", alignItems: "center", background: "#14142e", borderRadius: 8, padding: "2px 2px 2px 10px", gap: 6 }}>
+              <span style={{ flex: 1, minWidth: 0, color: "#9aa3c7", fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{liveUrl}</span>
+              <button onClick={copyLink} title="Copy link" style={{ padding: "7px 9px", borderRadius: 6, border: "none", background: "transparent", color: "#c6cfe6", fontSize: 13 }}>⧉</button>
+            </div>
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <button onClick={copyLink} style={{ flex: 1, padding: "9px 8px", borderRadius: 8, border: "none", background: "#14142e", color: "#eef1f8", fontWeight: 700, fontSize: 12 }}>{copied ? "Copied!" : "Copy"}</button>
+              <button onClick={() => showToast("Room settings are only for online games.")} style={{ flex: 1, padding: "9px 8px", borderRadius: 8, border: "none", background: "#14142e", color: "#eef1f8", fontWeight: 700, fontSize: 12 }}>⚙ View room settings</button>
+            </div>
+            <p style={{ color: "#6f78a8", fontSize: 11, lineHeight: 1.5, textAlign: "center", margin: "10px 0 0" }}>Everyone with the link will be able to join this game. If it has already started, they will join as spectators.</p>
+          </div>
+          <div style={{ background: "#23234d", borderRadius: 10, minHeight: 300 }} />
+          <div style={{ background: "#23234d", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", minHeight: 320 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", textAlign: "center", marginBottom: 10 }}>Chat</div>
+            <div style={{ flex: 1, overflowY: "auto", maxHeight: 260, display: "flex", flexDirection: "column", gap: 8 }}>
               {chatMessages.length === 0 ? (
-                <div style={{ color: "#6f78a8", fontSize: 12 }}>No messages yet</div>
+                <div style={{ color: "#6f78a8", fontSize: 12, textAlign: "center", marginTop: 20 }}>No messages yet</div>
               ) : (
-                chatMessages.map((m, i) => (
-                  <div key={i} style={{ marginBottom: 6, wordBreak: "break-word" }}>
-                    <b style={{ color: "#a8ff3e" }}>{m.name}: </b><span style={{ color: "#d5d9ef" }}>{m.text}</span>
-                  </div>
-                ))
+                chatMessages.map((m, i) => {
+                  const sender = game.players.find((p) => p.name === m.name);
+                  return (
+                    <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                      <FaceToken color={sender ? sender.color : "#55556e"} size={22} name={m.name} />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ color: "#9aa3c7", fontSize: 11, marginBottom: 2 }}>{m.name}</div>
+                        <div style={{ background: "#2e2e55", borderRadius: 8, padding: "7px 10px", color: "#fff", fontSize: 13, lineHeight: 1.4, wordBreak: "break-word" }}>{m.text}</div>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
             <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
@@ -1278,13 +1322,14 @@ export default function Page() {
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") sendChat(); }}
-                placeholder="Say something…"
-                style={{ flex: 1, minWidth: 0, padding: "9px 10px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#12122b", color: "#fff", fontSize: 13 }}
+                placeholder="Say something..."
+                style={{ flex: 1, minWidth: 0, padding: "10px 12px", borderRadius: 8, border: "none", background: "#14142e", color: "#fff", fontSize: 13 }}
               />
-              <button onClick={sendChat} style={{ padding: "9px 12px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Send</button>
+              <button onClick={sendChat} style={{ width: 40, borderRadius: 8, border: "none", background: "#2a2a55", color: "#fff", fontSize: 15 }}>➤</button>
             </div>
+            <div style={{ color: "#6f78a8", fontSize: 11, textAlign: "center", marginTop: 10 }}>Only game players can send chat messages</div>
           </div>
-          <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ padding: "9px 14px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#1e1e42", color: "#9aa3c7", fontWeight: 700, fontSize: 12 }}>New Game / Change Division</button>
+          <button onClick={() => { setGame(null); setSelectedTile(null); }} style={{ padding: "9px 14px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#23234d", color: "#9aa3c7", fontWeight: 700, fontSize: 12 }}>New Game / Change Division</button>
         </div>
 
         {/* CENTRE: BOARD */}
@@ -1297,112 +1342,149 @@ export default function Page() {
               const group = tile.group !== undefined ? GROUPS[tile.group] : null;
               const tokens = game.players.filter((p) => (displayPos[p.id] ?? p.pos) === tile.id && !p.bankrupt);
               const isGlow = glowTiles.has(tile.id);
-              const isCorner = tile.kind === "go" || tile.kind === "jail" || tile.kind === "vacation" || tile.kind === "gotojail";
+              const side = tileSide(tile.id);
+              const barColor = tile.kind === "place" && group ? group.color : tile.kind === "transport" ? "#fef200" : tile.kind === "utility" ? "#2563eb" : tile.kind === "vacation" ? "#f5b942" : null;
+              const barStyle: React.CSSProperties =
+                side === "top" ? { top: 0, left: 0, right: 0, height: "25%", borderRadius: "6px 6px 0 0" } :
+                side === "bottom" ? { bottom: 0, left: 0, right: 0, height: "25%", borderRadius: "0 0 6px 6px" } :
+                side === "left" ? { left: 0, top: 0, bottom: 0, width: "25%", borderRadius: "6px 0 0 6px" } :
+                side === "right" ? { right: 0, top: 0, bottom: 0, width: "25%", borderRadius: "0 6px 6px 0" } :
+                tile.kind === "vacation" ? { bottom: 0, left: 0, right: 0, height: "25%", borderRadius: "0 0 6px 6px" } : {};
+              const isVertical = side === "left" || side === "right";
+              const shortName = tileShortName(tile);
+              const nameFont = isVertical ? Math.max(7, Math.min(11, 98 / Math.max(1, shortName.length))) : shortName.length > 18 ? 9.5 : shortName.length > 13 ? 10.5 : 12;
+              const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.taxAmount !== undefined ? fmt(tile.taxAmount) : null;
+              const pillStyle: React.CSSProperties =
+                side === "top" ? { bottom: 3, left: "50%", transform: "translateX(-50%)" } :
+                side === "bottom" ? { top: 3, left: "50%", transform: "translateX(-50%)" } :
+                side === "left" ? { right: 3, top: "50%", transform: "translateY(-50%)" } :
+                { left: 3, top: "50%", transform: "translateY(-50%)" };
+              const namePad: React.CSSProperties =
+                side === "top" ? { padding: "20px 3px 20px" } :
+                side === "bottom" ? { padding: "20px 3px 20px" } :
+                side === "left" ? { padding: "3px 40px 3px 20px" } :
+                { padding: "3px 20px 3px 40px" };
               return (
                 <div
                   key={tile.id}
                   className={`tile${isGlow ? " tile-glow" : ""}`}
                   onClick={() => setSelectedTile(tile.id)}
-                  style={{
-                    gridRow: pos.row, gridColumn: pos.col,
-                    opacity: st.mortgaged ? 0.55 : 1,
-                    background: tile.kind === "surprise" ? "#23234d" : tile.kind === "treasure" ? "#f5b942" : tile.kind === "tax" ? "#9aa3c7" : "#eceaf6",
-                    color: tile.kind === "surprise" ? "#fff" : "#1a1a2e",
-                  }}
+                  style={{ gridRow: pos.row, gridColumn: pos.col, opacity: st.mortgaged ? 0.55 : 1 }}
                   title={tile.name}
                 >
-                  {tile.kind === "place" && group && (
-                    <div style={{ minHeight: 8, background: group.color, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", gap: 1, padding: "0 1px" }}>
+                  {barColor && (
+                    <div style={{ position: "absolute", background: barColor, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", ...(isVertical ? { flexDirection: "column" as const } : {}), ...barStyle }}>
                       {st.houses > 0 && (
-                        <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
-                          {st.houses === 5 ? (
-                            <><HotelGlyph size={9} /><span style={{ color: "#fff", fontSize: 7, fontWeight: 800 }}>HOTEL</span></>
-                          ) : (
-                            <>{Array.from({ length: st.houses }).map((_, i) => <HouseGlyph key={i} size={8} />)}<span style={{ color: "#fff", fontSize: 7, fontWeight: 800 }}>×{st.houses}</span></>
-                          )}
+                        <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 2, ...(isVertical ? { flexDirection: "column" as const, gap: 0 } : {}) }}>
+                          {st.houses === 5 ? <HotelGlyph size={11} /> : (<><HouseGlyph size={10} /><span style={{ color: "#fff", fontSize: 9, fontWeight: 800 }}>×{st.houses}</span></>)}
                         </span>
                       )}
                     </div>
                   )}
-                  {tile.kind === "transport" && <div style={{ minHeight: 8, background: "#fef200", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}><PlaneGlyph size={9} /></div>}
-                  {tile.kind === "utility" && <div style={{ minHeight: 8, background: "#2563eb", flexShrink: 0 }} />}
-                  {tile.kind === "go" && <div style={{ padding: "3px 2px 0", textAlign: "center", color: "#a8ff3e", fontWeight: 900, fontSize: "clamp(8px,1.1vw,12px)" }}>START &gt;&gt;</div>}
+                  {tile.kind === "go" && (
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
+                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: 17, letterSpacing: 1 }}>START</div>
+                      <div style={{ color: "#a8ff3e", fontWeight: 900, fontSize: 15, lineHeight: 1 }}>&gt;&gt;</div>
+                    </div>
+                  )}
                   {tile.kind === "jail" && (
-                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
-                      <JailBars size={16} />
-                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>In Prison</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: 2 }}>
+                      <div style={{ fontSize: 9, color: "#9aa3c7", fontWeight: 700 }}>Passing by</div>
+                      <JailBars size={26} />
+                      <div style={{ fontSize: 10, fontWeight: 800, color: "#fff" }}>In Prison</div>
                     </div>
                   )}
                   {tile.kind === "vacation" && (
-                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
-                      <PalmGlyph size={16} />
-                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>Vacation</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2 }}>
+                      <PalmGlyph size={30} />
+                      <div style={{ fontSize: 11, fontWeight: 800, color: "#fff" }}>Vacation</div>
                     </div>
                   )}
                   {tile.kind === "gotojail" && (
-                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
-                      <SkullGlyph size={16} />
-                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700, color: "#55556e" }}>Go to prison</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, zIndex: 2 }}>
+                      <SkullGlyph size={28} />
+                      <div style={{ fontSize: 11, fontWeight: 800, color: "#fff" }}>Go to jail</div>
                     </div>
                   )}
                   {tile.kind === "treasure" && (
-                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
-                      <ChestGlyph size={16} />
-                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700 }}>Treasure</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, zIndex: 2 }}>
+                      <ChestGlyph size={26} />
+                      <div style={{ fontSize: 11, fontWeight: 800, color: "#f5a623" }}>Treasure</div>
                     </div>
                   )}
                   {tile.kind === "surprise" && (
-                    <div style={{ padding: "2px 2px 0", textAlign: "center" }}>
-                      <div style={{ color: "#ff5fa2", fontWeight: 900, fontSize: "clamp(12px,1.6vw,18px)", lineHeight: 1 }}>?</div>
-                      <div style={{ fontSize: "clamp(6px,0.85vw,9px)", fontWeight: 700 }}>Surprise</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
+                      <div style={{ color: "#ff5fa2", fontWeight: 900, fontSize: 26, lineHeight: 1 }}>?</div>
+                      <div style={{ fontSize: 11, fontWeight: 800, color: "#ff5fa2" }}>Surprise</div>
                     </div>
                   )}
-                  {!isCorner && tile.kind !== "treasure" && tile.kind !== "surprise" && <div className="tileName">{tile.name}</div>}
-                  {tile.price !== undefined && <div className="tilePrice">{fmt(tile.price)}</div>}
-                  {tile.kind === "tax" && <div className="tilePrice">{tile.sub}</div>}
-                  {tile.kind === "vacation" && <div className="tilePrice">$100 on hold</div>}
-                  {st.mortgaged && <div style={{ fontSize: 7, textAlign: "center", color: "#b00", fontWeight: 800 }}>MORTGAGED</div>}
-                  <div style={{ marginTop: "auto", display: "flex", justifyContent: "center", gap: 1, paddingBottom: 2, flexWrap: "wrap", minHeight: 14 }}>
-                    {tokens.map((p) => <FaceToken key={p.id} color={p.color} size={14} name={p.name} />)}
-                  </div>
-                  {owner && <div style={{ height: 4, background: owner.color, flexShrink: 0 }} />}
+                  {tile.kind === "tax" && (
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: 2 }}>
+                      <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: 18, lineHeight: 1 }}>$</div>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1 }}>{tile.name}</div>
+                    </div>
+                  )}
                   {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
-                    <div style={{ position: "absolute", width: 17, height: 17, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: "2px solid #fff", color: "#fff", fontSize: 9, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.4)", zIndex: 4, ...discPos(tile.id) }}>{div.name[0]}</div>
+                    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, ...namePad }}>
+                      {tile.kind === "transport" && <PlaneGlyph size={14} />}
+                      {tile.kind === "utility" && <span style={{ fontSize: 14, lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
+                      <div
+                        style={{
+                          fontSize: nameFont, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.15,
+                          overflow: "hidden", maxHeight: "100%",
+                          ...(isVertical ? { writingMode: "vertical-rl" as const } : {}),
+                        }}
+                      >{shortName}</div>
+                    </div>
+                  )}
+                  {pillValue !== null && side !== "corner" && (
+                    <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: 11, fontWeight: 700, borderRadius: 999, padding: "1px 7px", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
+                  )}
+                  {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
+                    <div style={{ position: "absolute", width: 22, height: 22, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: owner ? `2px solid ${owner.color}` : "2px solid #fff", color: "#fff", fontSize: 11, fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 1px 3px rgba(0,0,0,0.4)", zIndex: 5, ...discPos(tile.id) }}>{div.name[0]}</div>
+                  )}
+                  {tokens.length > 0 && (
+                    <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 6, display: "flex", justifyContent: "center", gap: 2, flexWrap: "wrap", maxWidth: 64 }}>
+                      {tokens.map((p) => <FaceToken key={p.id} color={p.color} size={30} name={p.name} />)}
+                    </div>
                   )}
                 </div>
               );
             })}
 
             {/* CENTRE */}
-            <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0a0a18", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 6, padding: "14px 10px", textAlign: "center", overflow: "hidden" }}>
-              <div style={{ display: "flex", gap: 18, marginTop: 6 }}>
+            <div style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "18px 12px 10px", textAlign: "center", overflow: "hidden" }}>
+              <div style={{ display: "flex", gap: 26, marginTop: 10 }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} />
               </div>
-              {game.winner === null && current && current.isBot && (
-                <div style={{ fontSize: 13, color: "#e6e9f5", marginTop: 4 }}>{current.name} is playing…</div>
-              )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "needRoll" && (
-                <button onClick={doRoll} disabled={rolling} style={{ marginTop: 4, display: "flex", alignItems: "center", gap: 8, padding: "10px 22px", fontSize: 14, fontWeight: 700, borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff" }}>
-                  <MiniDie /> Roll the dice
+                <button onClick={doRoll} disabled={rolling} style={{ marginTop: 6, minWidth: 150, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#2f7bff", color: "#fff" }}>
+                  <MiniDie /> {game.doubles > 0 ? "Roll again" : "Roll the dice"}
                 </button>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "done" && (
-                <button onClick={endTurn} style={{ marginTop: 4, padding: "10px 22px", fontSize: 14, fontWeight: 700, borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff" }}>End Turn</button>
+                <button onClick={endTurn} style={{ marginTop: 6, minWidth: 150, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#2f7bff", color: "#fff" }}>End Turn</button>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "jailAction" && current.inJail && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "center", marginTop: 4 }}>
-                  <button onClick={payJailFine} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Pay ৳50 Fine</button>
-                  <button onClick={jailRoll} disabled={rolling} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#2c2c5e", color: "#fff", fontWeight: 700, fontSize: 12 }}>Roll for Doubles</button>
-                  {current.jailCards > 0 && <button onClick={useJailCard} style={{ padding: "8px 12px", borderRadius: 999, border: "none", background: "#2dd4bf", color: "#0a0a18", fontWeight: 700, fontSize: 12 }}>Use Jail Card ({current.jailCards})</button>}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center", marginTop: 6 }}>
+                  <button onClick={payJailFine} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#2f7bff", color: "#fff", fontWeight: 700, fontSize: 13 }}>Pay ৳50 Fine</button>
+                  <button onClick={jailRoll} disabled={rolling} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#2a2a55", color: "#fff", fontWeight: 700, fontSize: 13 }}>Roll for Doubles</button>
+                  {current.jailCards > 0 && <button onClick={useJailCard} style={{ padding: "10px 14px", borderRadius: 8, border: "none", background: "#2dd4bf", color: "#0a0a18", fontWeight: 700, fontSize: 13 }}>Use Jail Card ({current.jailCards})</button>}
+                </div>
+              )}
+              {game.winner === null && current && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, color: "#fff", marginTop: 2 }}>
+                  <FaceToken color={current.color} size={20} name={current.name} />
+                  <span><b>{current.name}</b> is playing…</span>
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && (
-                <div style={{ fontSize: 12, color: "#9aa3c7", marginTop: 4 }}>Resolve the card on screen to continue.</div>
+                <div style={{ fontSize: 12, color: "#9aa3c7", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              <div style={{ marginTop: 6, width: "100%", maxWidth: 420 }}>
+              <div style={{ marginTop: 4, width: "100%", maxWidth: 460 }}>
                 {game.log.slice(0, 6).map((l, i) => (
-                  <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 12, lineHeight: 1.55, color: "#e6e9f5", opacity: [1, 0.8, 0.6, 0.45, 0.3, 0.2][i] ?? 0.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{l}</div>
+                  <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: "#9a9ab8", opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18][i] ?? 0.15, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{coloredLog(l)}</div>
                 ))}
               </div>
             </div>
@@ -1412,24 +1494,23 @@ export default function Page() {
 
         {/* RIGHT SIDEBAR */}
         <div className="rich-right">
-          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
+          <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
             {game.players.map((p) => {
               const isCurrent = game.turn === p.id && game.winner === null;
               const d = deltas[p.id];
               return (
-                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 2px", opacity: p.bankrupt ? 0.75 : 1, position: "relative" }}>
-                  <div style={{ position: "relative", flexShrink: 0 }}>
-                    <FaceToken color={p.color} size={30} name={p.name} />
-                    {isCurrent && <span style={{ position: "absolute", top: -9, right: -4 }}><CrownGlyph size={14} /></span>}
-                  </div>
+                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "0 6px", height: 52, opacity: p.bankrupt ? 0.7 : 1, position: "relative", background: isCurrent ? "#2a2a55" : "transparent", borderRadius: 8 }}>
+                  <FaceToken color={p.color} size={36} name={p.name} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.name}{p.isBot ? "" : " (You)"}{p.bankrupt ? " — bankrupt" : ""}</div>
-                    <div style={{ fontSize: 11, color: "#6f78a8" }}>{p.inJail ? "In Jail · " : ""}On: {game.board[p.pos]?.name}</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: "#fff", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "flex", alignItems: "center", gap: 5 }}>
+                      {p.name}{p.id === 0 && <CrownGlyph size={15} />}{p.bankrupt ? " — bankrupt" : ""}
+                    </div>
+                    {p.inJail && <div style={{ fontSize: 11, color: "#9aa3c7" }}>In Jail</div>}
                   </div>
                   <div style={{ position: "relative", textAlign: "right" }}>
-                    <span style={{ fontWeight: 800, fontSize: 14, color: p.money < 0 ? "#ff5f5f" : p.bankrupt ? "#6f78a8" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
+                    <span style={{ fontWeight: 800, fontSize: 15, color: p.bankrupt ? "#6f78a8" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
                     {d && (
-                      <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, top: 18, fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#ff5f5f", whiteSpace: "nowrap" }}>
+                      <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, top: 20, fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#ff5f5f", whiteSpace: "nowrap" }}>
                         {d.amount >= 0 ? `+${d.amount}` : `${d.amount}`}
                       </span>
                     )}
@@ -1437,46 +1518,53 @@ export default function Page() {
                 </div>
               );
             })}
-            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, padding: "8px 10px", borderRadius: 7, border: "1px solid #2c2c5e", background: "#23234d", color: "#9aa3c7", fontWeight: 700, fontSize: 12 }}>Votekick</button>
+            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
+              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, padding: "10px 8px", borderRadius: 8, border: "none", background: "#2a2a55", color: "#eef1f8", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>👤 Votekick {voteTarget ? voteTarget.name : ""}</button>
               <button
                 onClick={() => {
                   if (pending?.type === "pay") declareBankruptFromPay();
                   else showToast("You can only go bankrupt when you cannot pay a debt.");
                 }}
-                style={{ flex: 1, padding: "8px 10px", borderRadius: 7, border: "none", background: "#ff7a1a", color: "#fff", fontWeight: 700, fontSize: 12 }}
-              >Bankrupt</button>
+                style={{ flex: 1, padding: "10px 8px", borderRadius: 8, border: "none", background: "#e05252", color: "#fff", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
+              >🚩 Bankrupt</button>
             </div>
           </div>
 
-          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: 14, fontWeight: 700, color: "#fff" }}>Trades</span>
-              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 16px", borderRadius: 7, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 12 }}>Create</button>
+          <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
+            <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
+              <span style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa" }}>Trades</span>
+              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "#7c5cff", color: "#fff", fontWeight: 700, fontSize: 13 }}>＋ Create</button>
             </div>
             {pending?.type === "tradeOffer" ? (
-              <div style={{ fontSize: 12, color: "#c6cfe6", marginTop: 8 }}>{game.players[pending.from].name} offered you a trade — see the popup to accept or decline.</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 2px", borderBottom: "1px solid #2a2a50", marginTop: 6 }}>
+                <FaceToken color={game.players[pending.from].color} size={22} name={game.players[pending.from].name} />
+                <span style={{ fontSize: 13, color: "#fff", fontWeight: 600 }}>{game.players[pending.from].name}</span>
+                <span style={{ color: "#9aa3c7" }}>↔</span>
+                <FaceToken color={game.players[pending.to].color} size={22} name={game.players[pending.to].name} />
+                <span style={{ fontSize: 13, color: "#fff", fontWeight: 600 }}>{game.players[pending.to].name}</span>
+                <span style={{ marginLeft: "auto", color: "#9aa3c7", cursor: "pointer" }} onClick={() => showToast("Open the trade popup to view this offer.")}>👁</span>
+              </div>
             ) : (
               <div style={{ fontSize: 12, color: "#6f78a8", marginTop: 8 }}>Make trades with other players to exchange properties, money and bonus cards. Use the Create button to make a new trade.</div>
             )}
             {tradeResult && <div style={{ fontSize: 12, color: "#a8ff3e", marginTop: 8 }}>{tradeResult}</div>}
           </div>
 
-          <div style={{ background: "#1e1e42", borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#fff", marginBottom: 6 }}>My properties ({myProps.length})</div>
+          <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginBottom: 6, textAlign: "center" }}>Properties I own ({myProps.length})</div>
             {myProps.length === 0 ? (
-              <div style={{ fontSize: 12, color: "#6f78a8" }}>You don&apos;t own any properties yet.</div>
+              <div style={{ fontSize: 12, color: "#6f78a8", textAlign: "center" }}>You don&apos;t own any properties yet.</div>
             ) : (
               myProps.map((t) => {
                 const s = game.tiles[t.id];
                 return (
-                  <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, padding: "5px 2px", cursor: "pointer", color: "#d5d9ef" }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      <span style={{ width: 10, height: 10, borderRadius: 2, background: t.group !== undefined ? GROUPS[t.group].color : "#888", display: "inline-block" }} />
-                      {t.name}{s.mortgaged ? " (mortgaged)" : ""}
+                  <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, padding: "6px 2px", cursor: "pointer", color: "#fff", borderBottom: "1px solid #2a2a50" }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <span style={{ width: 20, height: 20, borderRadius: "50%", background: discColor[div.id] ?? "#1fb25a", border: "1.5px solid #fff", color: "#fff", fontSize: 10, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{div.name[0]}</span>
+                      {t.name}{s.mortgaged ? <span style={{ color: "#ff5f5f", fontSize: 11 }}> (mortgaged)</span> : ""}
                     </span>
-                    <span style={{ color: "#9aa3c7", whiteSpace: "nowrap" }}>
-                      {s.houses === 5 ? "HOTEL" : s.houses > 0 ? `×${s.houses} house${s.houses > 1 ? "s" : ""}` : fmt(t.price ?? 0)}
+                    <span style={{ color: "#fff", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 3 }}>
+                      {s.houses === 5 ? (<><HotelGlyph size={13} /><span style={{ fontSize: 11, fontWeight: 800 }}>HOTEL</span></>) : s.houses > 0 ? (<><HouseGlyph size={13} /><span style={{ fontWeight: 800 }}>×{s.houses}</span></>) : null}
                     </span>
                   </div>
                 );
@@ -1485,7 +1573,6 @@ export default function Page() {
           </div>
         </div>
       </div>
-
       {/* Toast */}
       {toast && (
         <div key={toast.id} className="toast-in" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 80, background: "#3a3a5e", color: "#fff", fontSize: 13, padding: "10px 12px", borderRadius: 9, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 4px 18px rgba(0,0,0,0.5)", maxWidth: 320 }}>
@@ -1495,7 +1582,7 @@ export default function Page() {
       )}
       {/* Deed modal */}
       {selTile && selState && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setSelectedTile(null)}>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }} onClick={() => setSelectedTile(null)}>
           <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", color: "#eef1f8", borderRadius: 14, padding: 0, width: 360, maxWidth: "94vw", overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
             <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "14px 16px", textAlign: "center", position: "relative" }}>
               <button onClick={() => setSelectedTile(null)} style={{ position: "absolute", top: 8, right: 10, background: "none", border: "none", color: "#fff", fontSize: 16, fontWeight: 700 }}>✕</button>
@@ -1603,15 +1690,19 @@ export default function Page() {
             leftName={game.players[pending.from].name}
             leftColor={game.players[pending.from].color}
             leftCash={pending.giveCash}
+            leftMax={game.players[pending.from].money}
             leftTiles={pending.giveTiles.map((id) => ({ name: game.board[id].name, price: game.board[id].price ?? 0 }))}
             rightName={game.players[pending.to].name}
             rightColor={game.players[pending.to].color}
             rightCash={pending.getCash}
+            rightMax={game.players[pending.to].money}
             rightTiles={pending.getTiles.map((id) => ({ name: game.board[id].name, price: game.board[id].price ?? 0 }))}
+            discLetter={div.name[0]}
+            discColor={discColor[div.id] ?? "#1fb25a"}
           />
-          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+          <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
             <button onClick={acceptTradeOffer} style={{ ...btnPurple, flex: 1 }}>Accept</button>
-            <button onClick={declineTradeOffer} style={{ ...btnGhost, flex: 1 }}>Decline</button>
+            <button onClick={declineTradeOffer} style={{ ...btnPurple, flex: 1 }}>× Delete trade</button>
           </div>
         </TradeModal>
       )}
@@ -1663,7 +1754,7 @@ export default function Page() {
 
       {/* Winner overlay */}
       {game.winner !== null && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}>
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16 }}>
           <div className="modal-pop" style={{ background: "#1e1e42", border: "2px solid #7c5cff", borderRadius: 16, padding: 28, textAlign: "center", maxWidth: 480 }}>
             <div style={{ fontSize: 13, letterSpacing: 3, color: "#a8ff3e" }}>WINNER</div>
             <h2 style={{ fontSize: 32, margin: "8px 0", color: "#fff" }}>{game.players[game.winner].name} wins!</h2>
@@ -1689,10 +1780,10 @@ const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, b
 
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
       <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 420, maxWidth: "94vw", position: "relative" }}>
-        {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 12, background: "none", border: "none", color: "#9aa3c7", fontSize: 16, fontWeight: 700 }}>✕</button>}
-        <h3 style={{ margin: "0 0 10px", color: "#fff" }}>{title}</h3>
+        {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>}
+        <h3 style={{ margin: "0 0 10px", color: "#fff", textAlign: "center" }}>{title}</h3>
         {children}
       </div>
     </div>
@@ -1701,10 +1792,10 @@ function Modal({ title, children, onClose }: { title: string; children: React.Re
 
 function TradeModal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
-      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 520, maxWidth: "94vw", maxHeight: "88vh", overflowY: "auto", position: "relative" }}>
-        <button onClick={onClose} style={{ position: "absolute", top: 10, right: 12, background: "none", border: "none", color: "#9aa3c7", fontSize: 16, fontWeight: 700 }}>✕</button>
-        <h3 style={{ margin: "0 0 14px", color: "#fff", textAlign: "center" }}>{title}</h3>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 22, width: 560, maxWidth: "94vw", maxHeight: "88vh", overflowY: "auto", position: "relative" }}>
+        <button onClick={onClose} style={{ position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
+        <h3 style={{ margin: "0 0 16px", color: "#a78bfa", textAlign: "center", fontSize: 17 }}>{title}</h3>
         {children}
       </div>
     </div>
@@ -1712,36 +1803,41 @@ function TradeModal({ title, children, onClose }: { title: string; children: Rea
 }
 
 function TradeSides(props: {
-  leftName: string; leftColor: string; leftCash: number; leftTiles: { name: string; price: number }[];
-  rightName: string; rightColor: string; rightCash: number; rightTiles: { name: string; price: number }[];
+  leftName: string; leftColor: string; leftCash: number; leftMax: number; leftTiles: { name: string; price: number }[];
+  rightName: string; rightColor: string; rightCash: number; rightMax: number; rightTiles: { name: string; price: number }[];
+  discLetter: string; discColor: string;
 }) {
   return (
-    <div style={{ display: "flex", gap: 12, alignItems: "stretch" }}>
-      <TradeSide name={props.leftName} color={props.leftColor} cash={props.leftCash} tiles={props.leftTiles} />
-      <div style={{ width: 2, background: "#12122b", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ display: "flex", gap: 14, alignItems: "stretch" }}>
+      <TradeSide name={props.leftName} color={props.leftColor} cash={props.leftCash} max={props.leftMax} tiles={props.leftTiles} discLetter={props.discLetter} discColor={props.discColor} />
+      <div style={{ width: 12, background: "#7c5cff", borderRadius: 6, position: "relative", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
         <span style={{ position: "absolute", background: "#23234d", borderRadius: "50%", width: 26, height: 26, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 13, fontWeight: 800 }}>↔</span>
       </div>
-      <TradeSide name={props.rightName} color={props.rightColor} cash={props.rightCash} tiles={props.rightTiles} />
+      <TradeSide name={props.rightName} color={props.rightColor} cash={props.rightCash} max={props.rightMax} tiles={props.rightTiles} discLetter={props.discLetter} discColor={props.discColor} />
     </div>
   );
 }
 
-function TradeSide({ name, color, cash, tiles }: { name: string; color: string; cash: number; tiles: { name: string; price: number }[] }) {
+function TradeSide({ name, color, cash, max, tiles, discLetter, discColor }: { name: string; color: string; cash: number; max: number; tiles: { name: string; price: number }[]; discLetter: string; discColor: string }) {
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
         <FaceToken color={color} size={28} name={name} />
-        <b style={{ color: "#fff", fontSize: 14 }}>{name}</b>
+        <b style={{ color: "#fff", fontSize: 15 }}>{name}</b>
       </div>
-      <input type="range" min={0} max={Math.max(cash, 100)} value={cash} readOnly style={{ width: "100%", accentColor: "#7c5cff" }} />
-      <div style={{ textAlign: "center" }}>
+      <input type="range" className="trade-slider" min={0} max={Math.max(max, 100)} value={cash} readOnly />
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#9aa3c7", marginTop: 2 }}>
+        <span>0</span><span>{Math.max(max, 100)}</span>
+      </div>
+      <div style={{ textAlign: "center", marginTop: 4 }}>
         <span style={{ display: "inline-block", background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>{cash} $</span>
       </div>
-      <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
         {tiles.length === 0 && <div style={{ fontSize: 12, color: "#6f78a8" }}>No properties</div>}
         {tiles.map((t) => (
-          <div key={t.name} style={{ background: "#7c5cff", color: "#fff", borderRadius: 999, padding: "6px 12px", fontSize: 12, display: "flex", justifyContent: "space-between", gap: 8 }}>
-            <span>{t.name}</span><b>${t.price}</b>
+          <div key={t.name} style={{ background: "#7c5cff", color: "#fff", borderRadius: 10, padding: "8px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ width: 18, height: 18, borderRadius: "50%", background: discColor, border: "1.5px solid #fff", color: "#fff", fontSize: 9, fontWeight: 800, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{discLetter}</span>
+            <span>{t.name}</span><b style={{ marginLeft: "auto" }}>{fmt(t.price)}</b>
           </div>
         ))}
       </div>
@@ -1749,23 +1845,24 @@ function TradeSide({ name, color, cash, tiles }: { name: string; color: string; 
   );
 }
 
-/** Round cartoon face token: coloured circle with two eyes. */
+/** Round cartoon face token: coloured circle with two eyes and a small mouth. */
 function FaceToken({ color, size, name }: { color: string; size: number; name: string }) {
   return (
     <span
       title={name}
       style={{
         width: size, height: size, borderRadius: "50%", background: color, flexShrink: 0,
-        display: "inline-flex", alignItems: "center", justifyContent: "center", gap: size * 0.18,
+        display: "inline-block", position: "relative",
         border: "1.5px solid rgba(255,255,255,0.85)", boxShadow: "0 1px 3px rgba(0,0,0,0.4)",
       }}
     >
-      <span style={{ width: size * 0.16, height: size * 0.16, borderRadius: "50%", background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-        <span style={{ width: size * 0.08, height: size * 0.08, borderRadius: "50%", background: "#111" }} />
+      <span style={{ position: "absolute", left: "22%", top: "28%", width: "18%", height: "18%", borderRadius: "50%", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ width: "45%", height: "45%", borderRadius: "50%", background: "#111" }} />
       </span>
-      <span style={{ width: size * 0.16, height: size * 0.16, borderRadius: "50%", background: "#fff", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
-        <span style={{ width: size * 0.08, height: size * 0.08, borderRadius: "50%", background: "#111" }} />
+      <span style={{ position: "absolute", right: "22%", top: "28%", width: "18%", height: "18%", borderRadius: "50%", background: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ width: "45%", height: "45%", borderRadius: "50%", background: "#111" }} />
       </span>
+      <span style={{ position: "absolute", left: "35%", bottom: "16%", width: "30%", height: "12%", borderBottom: "2px solid #111", borderRadius: "50%" }} />
     </span>
   );
 }
@@ -1796,7 +1893,7 @@ function HotelGlyph({ size }: { size: number }) {
 
 function PlaneGlyph({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#1a1a2e" aria-label="airport">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#d7d9ee" aria-label="airport">
       <path d="M21 16v-2l-8-5V3.5a1.5 1.5 0 00-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L19 19v-5.5l2 2.5z" />
     </svg>
   );
@@ -1804,7 +1901,7 @@ function PlaneGlyph({ size }: { size: number }) {
 
 function JailBars({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#55556e" strokeWidth="2.4" aria-label="jail">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="#cfd2e8" strokeWidth="2.4" aria-label="jail">
       <path d="M5 3v18M10 3v18M15 3v18M20 3v18M3 5h18M3 19h18" />
     </svg>
   );
@@ -1821,7 +1918,7 @@ function PalmGlyph({ size }: { size: number }) {
 
 function SkullGlyph({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#55556e" aria-label="go to prison">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#e6e9f5" aria-label="go to prison">
       <path d="M12 2a8 8 0 00-8 8c0 2.9 1.6 5.4 4 6.8V20a2 2 0 002 2h4a2 2 0 002-2v-3.2c2.4-1.4 4-3.9 4-6.8a8 8 0 00-8-8zM8.5 12a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zm7 0a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zM11 15h2l-.7 2.5h-.6L11 15z" />
     </svg>
   );
@@ -1829,34 +1926,39 @@ function SkullGlyph({ size }: { size: number }) {
 
 function ChestGlyph({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="#7a4a00" aria-label="treasure">
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#f5a623" aria-label="treasure">
       <path d="M4 9a8 8 0 018-8 8 8 0 018 8v1H4V9zm-1 3h18v8a1 1 0 01-1 1H4a1 1 0 01-1-1v-8zm9-1a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" />
     </svg>
   );
 }
 
-/** Large white die with black pips. Settles tilted; shakes briefly while rolling. */
+/** Large white 3D die with black pips. Settles tilted in 3D; shakes briefly while rolling. */
 function Die({ value, rolling, variant }: { value: number; rolling: boolean; variant: 1 | 2 }) {
   const pips: Record<number, number[]> = {
     1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
   };
   const active = new Set(pips[value] ?? [4]);
+  const tilt = variant === 1
+    ? "perspective(520px) rotateX(-14deg) rotateY(16deg) rotate(-6deg)"
+    : "perspective(520px) rotateX(10deg) rotateY(-18deg) rotate(5deg)";
   return (
-    <div
-      className={rolling ? (variant === 1 ? "dice-shake" : "dice-shake2") : undefined}
-      style={{
-        width: 62, height: 62, borderRadius: 12, background: "#ffffff",
-        boxShadow: "0 8px 18px rgba(0,0,0,0.55), inset 0 -3px 0 rgba(0,0,0,0.12)",
-        transform: variant === 1 ? "rotate(-8deg)" : "rotate(7deg)",
-        display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
-        padding: 9,
-      }}
-    >
-      {Array.from({ length: 9 }).map((_, i) => (
-        <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
-          {active.has(i) && <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#111" }} />}
-        </span>
-      ))}
+    <div style={{ transform: tilt }}>
+      <div
+        className={rolling ? (variant === 1 ? "dice-shake" : "dice-shake2") : undefined}
+        style={{
+          width: 110, height: 110, borderRadius: 22,
+          background: "linear-gradient(145deg, #ffffff 0%, #e8e8f2 60%, #cfcfdd 100%)",
+          boxShadow: "0 14px 28px rgba(0,0,0,0.6), inset 0 -4px 0 rgba(0,0,0,0.10), inset 0 2px 0 rgba(255,255,255,0.9)",
+          display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gridTemplateRows: "repeat(3, 1fr)",
+          padding: 18,
+        }}
+      >
+        {Array.from({ length: 9 }).map((_, i) => (
+          <span key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+            {active.has(i) && <span style={{ width: 17, height: 17, borderRadius: "50%", background: "#111", boxShadow: "inset 0 1px 2px rgba(0,0,0,0.6)" }} />}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
