@@ -849,15 +849,20 @@ export default function Page() {
       join" pre-join, saw nothing stick, and only realised after joining that the click had
       been ignored by design. So locked rows are dimmer (0.55), the toggle gets a
       not-allowed cursor with muted track/knob colours, and the settings heading carries a
-      persistent "join the game to change" note — the click still flashes the tip banner. */
+      persistent "join the game to change" note — the click still flashes the tip banner.
+      (Rebuild 13) The not-allowed cursor lives on the WHOLE row container, not just the
+      small toggle: the verifier hovered the row label and saw a plain arrow, because the
+      label span and the row div had no cursor style at all. Tapping anywhere on a locked
+      row (label included) flashes the tip banner — the row owns the flash, the button
+      just ignores the click when locked. */
   function toggleRow(label: React.ReactNode, value: boolean, set: (v: boolean) => void, sub?: string, locked?: boolean) {
     return (
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
+      <div onClick={() => { if (locked) flashSettingsTip(); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1, cursor: locked ? "not-allowed" : undefined }}>
         <span style={{ fontSize: 14, color: "#eef1f8" }}>
           {label}
           {sub && <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>{sub}</span>}
         </span>
-        <button onClick={() => { if (locked) { flashSettingsTip(); return; } set(!value); }} aria-label={typeof label === "string" ? label : "Room setting"} aria-disabled={locked ? true : undefined} style={{ width: 48, height: 26, borderRadius: 999, border: "none", background: locked ? "#3f3f5e" : value ? "#7c5cff" : "#55556e", position: "relative", flexShrink: 0, cursor: locked ? "not-allowed" : "pointer" }}>
+        <button onClick={() => { if (locked) return; set(!value); }} aria-label={typeof label === "string" ? label : "Room setting"} aria-disabled={locked ? true : undefined} style={{ width: 48, height: 26, borderRadius: 999, border: "none", background: locked ? "#3f3f5e" : value ? "#7c5cff" : "#55556e", position: "relative", flexShrink: 0, cursor: locked ? "not-allowed" : "pointer" }}>
           <span style={{ position: "absolute", top: 3, left: value ? 25 : 3, width: 20, height: 20, borderRadius: "50%", background: locked ? "#c9c9d8" : "#fff", transition: "left 0.15s ease" }} />
         </button>
       </div>
@@ -2995,12 +3000,12 @@ export default function Page() {
                 <div style={{ background: "#fff", color: "#111827", fontSize: 12, lineHeight: 1.5, padding: "8px 10px", borderRadius: 8, marginBottom: 10 }}>To change settings, first join the game</div>
               )}
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
+                <div onClick={() => { if (locked) flashSettingsTip(); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1, cursor: locked ? "not-allowed" : undefined }}>
                   <span style={{ fontSize: 14, color: "#eef1f8" }}>
                     Maximum players
                     <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>How many players can join the game</span>
                   </span>
-                  <select value={maxPlayers} onChange={(e) => {
+                  <select value={maxPlayers} disabled={locked} aria-disabled={locked ? true : undefined} onChange={(e) => {
                     const v = e.target.value;
                     if (locked) { flashSettingsTip(); return; }
                     if (v === "more") { showToast("More than 6 players isn't supported in this version."); return; }
@@ -3014,12 +3019,22 @@ export default function Page() {
                 </div>
                 {toggleRow("Private room", privateRoom, setPrivateRoom, "Private rooms can be accessed using the room URL only", locked)}
                 {toggleRow(<span>Allow bots to join <span style={{ background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontSize: 10, fontWeight: 800, borderRadius: 999, padding: "2px 7px", marginLeft: 4, verticalAlign: "middle" }}>Beta</span></span>, allowBots, (v) => toggleAllowBots(v), "Bots will join the game based on availability", locked)}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px" }}>
+                {/* Board map — LOCKED pre-join like every other setting (Rebuild 13):
+                    the row used to be bright and clickable before joining while the
+                    other settings were dimmed, and picking a map actually changed the
+                    board. The map IS changeable after joining: the settings panel stays
+                    in the lobby once joined (`locked = !joined`), and startGame() builds
+                    the board from the live divisionId/boardMap state, so a post-join
+                    pick takes effect before the game starts — exactly like max players
+                    or starting cash. (During the game itself "View room settings" is
+                    only a toast, so the map can never change mid-game.) So the row is
+                    dimmed, not-allowed and blocked pre-join, and fully usable after. */}
+                <div onClick={() => { if (locked) flashSettingsTip(); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1, cursor: locked ? "not-allowed" : undefined }}>
                   <span style={{ fontSize: 14, color: "#eef1f8" }}>
                     Board map
                     <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>Change map tiles, properties and stacks</span>
                   </span>
-                  <button onClick={() => setMapModal(true)} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#14142e", color: "#eef1f8", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap" }}>
+                  <button onClick={() => { if (locked) return; setMapModal(true); }} aria-disabled={locked ? true : undefined} style={{ padding: "8px 12px", borderRadius: 8, border: "1px solid #2c2c5e", background: locked ? "#3f3f5e" : "#14142e", color: locked ? "#c9c9d8" : "#eef1f8", fontWeight: 700, fontSize: 13, whiteSpace: "nowrap", cursor: locked ? "not-allowed" : "pointer" }}>
                     {boardMap === "all" ? "All Divisions" : getDivision(divisionId).name} &gt;
                   </button>
                 </div>
@@ -3035,12 +3050,12 @@ export default function Page() {
                 {toggleRow("Don't collect rent while in prison", noRentInJail, setNoRentInJail, "Rent will not be collected when landing on properties whose owners are in prison", locked)}
                 {toggleRow("Mortgage", mortgageOn, setMortgageOn, "Mortgage properties to earn 50% of their cost, but you won't get paid rent when players land on them", locked)}
                 {toggleRow("Even build", evenBuildOn, setEvenBuildOn, "Houses and hotels must be built up and sold off evenly within a property set", locked)}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
+                <div onClick={() => { if (locked) flashSettingsTip(); }} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1, cursor: locked ? "not-allowed" : undefined }}>
                   <span style={{ fontSize: 14, color: "#eef1f8" }}>
                     Starting cash
                     <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>Adjust how much money players start the game with</span>
                   </span>
-                  <select value={startCash} onChange={(e) => { if (locked) { flashSettingsTip(); return; } setStartCash(Number(e.target.value)); }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700, cursor: locked ? "not-allowed" : "pointer" }}>
+                  <select value={startCash} disabled={locked} aria-disabled={locked ? true : undefined} onChange={(e) => { if (locked) { flashSettingsTip(); return; } setStartCash(Number(e.target.value)); }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700, cursor: locked ? "not-allowed" : "pointer" }}>
                     {[1000, 1500, 2000].map((v) => <option key={v} value={v}>{fmt(v)}</option>)}
                   </select>
                 </div>
