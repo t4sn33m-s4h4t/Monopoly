@@ -13,35 +13,56 @@ a { color: #7c5cff; }
 ::-webkit-scrollbar-thumb { background: #3a3a6e; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* Real 3D dice: the cube flips once — at most one full extra turn (amounts come
-   from --sx/--sy/--tx/--ty set on the cube) plus a small hop, ~1s, easing
-   out to land exactly on the rolled face. Die 1 flips on X, die 2 on Y. */
+/* Real 3D dice: the cubes tumble chaotically for ~2s — several full turns
+   (amounts come from --sx/--sy/--tx/--ty set on the cube, randomised per
+   roll) with hops in the air and a small bounce on landing, easing out to
+   land exactly on the rolled face. Die 1 tumbles mostly on X, die 2 on Y. */
 @keyframes dieFlip1 {
   0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
-  18% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.28)) rotateY(calc(var(--sy) + var(--ty) * 0.3)) translateY(-18px); }
-  38% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.52)) rotateY(calc(var(--sy) + var(--ty) * 0.55)) translateY(-8px); }
-  58% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.74)) rotateY(calc(var(--sy) + var(--ty) * 0.78)) translateY(-16px); }
-  80% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.92)) rotateY(calc(var(--sy) + var(--ty) * 0.93)) translateY(-3px); }
+  13% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.24)) rotateY(calc(var(--sy) + var(--ty) * 0.28)) translateY(-22px); }
+  27% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.42)) rotateY(calc(var(--sy) + var(--ty) * 0.47)) translateY(-6px); }
+  42% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.58)) rotateY(calc(var(--sy) + var(--ty) * 0.62)) translateY(-18px); }
+  56% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.72)) rotateY(calc(var(--sy) + var(--ty) * 0.76)) translateY(-4px); }
+  70% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.84)) rotateY(calc(var(--sy) + var(--ty) * 0.87)) translateY(-12px); }
+  82% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.93)) rotateY(calc(var(--sy) + var(--ty) * 0.94)) translateY(-2px); }
+  91% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.98)) rotateY(calc(var(--sy) + var(--ty) * 0.98)) translateY(-7px); }
+  96% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(2px); }
   100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
 @keyframes dieFlip2 {
   0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
-  22% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.34)) rotateY(calc(var(--sy) + var(--ty) * 0.24)) translateY(-14px); }
-  44% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.58)) rotateY(calc(var(--sy) + var(--ty) * 0.5)) translateY(-6px); }
-  64% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.8)) rotateY(calc(var(--sy) + var(--ty) * 0.74)) translateY(-12px); }
-  84% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.94)) rotateY(calc(var(--sy) + var(--ty) * 0.9)) translateY(-2px); }
+  15% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.3)) rotateY(calc(var(--sy) + var(--ty) * 0.22)) translateY(-16px); }
+  30% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.5)) rotateY(calc(var(--sy) + var(--ty) * 0.44)) translateY(-4px); }
+  45% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.64)) rotateY(calc(var(--sy) + var(--ty) * 0.6)) translateY(-20px); }
+  60% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.78)) rotateY(calc(var(--sy) + var(--ty) * 0.74)) translateY(-6px); }
+  74% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.88)) rotateY(calc(var(--sy) + var(--ty) * 0.86)) translateY(-10px); }
+  85% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.95)) rotateY(calc(var(--sy) + var(--ty) * 0.95)) translateY(-2px); }
+  92% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.99)) rotateY(calc(var(--sy) + var(--ty) * 0.99)) translateY(-6px); }
+  96% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(2px); }
   100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
-.die-flip1 { animation: dieFlip1 1s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 1s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip1 { animation: dieFlip1 2s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
 /* Ground shadow under a die: shrinks and fades while the die is in the air. */
 @keyframes dieShadow {
   0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.55; }
-  25% { transform: translateX(-50%) scale(0.72); opacity: 0.28; }
-  55% { transform: translateX(-50%) scale(0.82); opacity: 0.36; }
-  80% { transform: translateX(-50%) scale(0.93); opacity: 0.46; }
+  15% { transform: translateX(-50%) scale(0.7); opacity: 0.26; }
+  30% { transform: translateX(-50%) scale(0.88); opacity: 0.42; }
+  45% { transform: translateX(-50%) scale(0.74); opacity: 0.3; }
+  60% { transform: translateX(-50%) scale(0.9); opacity: 0.44; }
+  75% { transform: translateX(-50%) scale(0.8); opacity: 0.34; }
+  90% { transform: translateX(-50%) scale(0.96); opacity: 0.5; }
 }
-.die-shadow { animation: dieShadow 1s cubic-bezier(.2,.55,.25,1) both; }
+.die-shadow { animation: dieShadow 2s cubic-bezier(.2,.55,.25,1) both; }
+/* Token (guti) hop: the token jumps up and lands with a tiny squash every
+   time it steps onto a new tile — the animation replays per tile because
+   each step mounts a fresh .token-hop span. */
+@keyframes tokenHop {
+  0% { transform: translateY(-45%) scale(1.12); }
+  55% { transform: translateY(4%) scale(0.94, 1.06); }
+  100% { transform: translateY(0) scale(1); }
+}
+.token-hop { animation: tokenHop 0.24s ease-out; display: inline-flex; }
 @keyframes popIn {
   0% { transform: scale(0.96); }
   60% { transform: scale(1.01); }
@@ -68,8 +89,8 @@ a { color: #7c5cff; }
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.die-flip1 { animation: dieFlip1 1s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 1s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip1 { animation: dieFlip1 2s cubic-bezier(.2,.55,.25,1) both; }
+.die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
 .modal-pop { animation: popIn 0.14s ease-out; }
 .house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
 .tile-glow { animation: tileGlow 2s ease-out forwards; background-color: #a8ff3e !important; }

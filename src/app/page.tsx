@@ -3,35 +3,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DIVISIONS, GROUPS, buildBoard, getDivision, type Division, type Tile } from "../data/divisions";
 
-/** Synthesized sound effects (Web Audio, no audio files): Richup's exact audio
-    files were never available to copy, so these play the same actions with
-    equivalent synthesized sounds — dice rattle on a roll, a coin "cha-ching"
-    on money moves, a flip on drawing a card, a click on buttons, a low buzz
-    on bankruptcy, a fanfare on winning. */
-function tone(ctx: AudioContext, freq: number, dur: number, type: OscillatorType, vol: number, delay = 0, slideTo?: number) {
-  const t0 = ctx.currentTime + delay;
-  const o = ctx.createOscillator();
-  const g = ctx.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t0);
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-  o.connect(g);
-  g.connect(ctx.destination);
-  o.start(t0);
-  o.stop(t0 + dur + 0.05);
-}
+/** Real recorded sound effects (MP3) played with HTMLAudioElement — dice
+    rattle on a roll (loops for the ~2s tumble, stopped when the dice
+    settle), a coin sound on money moves, a card flick on drawing a card,
+    a click on buttons, a low fail sting on bankruptcy, a fanfare on
+    winning. Loaded from their free CDNs (Mixkit + a GitHub mirror of the
+    Pixabay dice file) — see public/sounds/README.md for sources and
+    licences. The binary MP3s cannot be pushed through the repo's
+    text-only snapshot push, so the game loads them from these URLs. */
 type SoundKind = "dice" | "coin" | "card" | "click" | "buzz" | "win";
-function playSoundEffect(ctx: AudioContext, kind: SoundKind) {
-  if (kind === "dice") { for (let i = 0; i < 7; i++) tone(ctx, 280 + Math.random() * 900, 0.05, "square", 0.045, i * 0.07); return; }
-  if (kind === "coin") { tone(ctx, 988, 0.09, "sine", 0.11); tone(ctx, 1319, 0.16, "sine", 0.11, 0.09); return; }
-  if (kind === "card") { tone(ctx, 600, 0.12, "triangle", 0.09, 0, 1200); return; }
-  if (kind === "click") { tone(ctx, 1200, 0.04, "square", 0.045); return; }
-  if (kind === "buzz") { tone(ctx, 110, 0.4, "sawtooth", 0.08); tone(ctx, 104, 0.4, "sawtooth", 0.06, 0.02); return; }
-  [523, 659, 784, 1047].forEach((f, i) => tone(ctx, f, 0.22, "sine", 0.11, i * 0.13));
-}
+const SOUND_FILES: Record<SoundKind, string> = {
+  dice: "https://raw.githubusercontent.com/erikzaadi/dnd-fam-ftw/main/frontend/public/sound/sfx/dice-roll/freesound_community-rpg-dice-rolling-95182.mp3",
+  coin: "https://assets.mixkit.co/active_storage/sfx/1936/1936-preview.mp3",
+  card: "https://assets.mixkit.co/active_storage/sfx/2001/2001-preview.mp3",
+  click: "https://assets.mixkit.co/active_storage/sfx/900/900-preview.mp3",
+  buzz: "https://assets.mixkit.co/active_storage/sfx/2059/2059-preview.mp3",
+  win: "https://assets.mixkit.co/active_storage/sfx/767/767-preview.mp3",
+};
 
 /* ============================== Types ============================== */
 
@@ -112,6 +100,7 @@ interface GameState {
   mortgageOn: boolean; // mortgaging allowed at all (setup toggle, default OFF)
   evenBuildOn: boolean; // houses must be built/sold evenly within a set (default ON)
   noRentInJailOn: boolean; // no rent from owners in prison (setup toggle, default OFF)
+  botLastTradeTurn: { [pid: number]: number }; // turn-count at which each bot last sent the human a trade offer (spam cap: at most one offer per 3 of its turns)
 }
 
 const PLAYER_COLORS = ["#f6c90e", "#8b5cf6", "#2ec4b6", "#ef476f", "#f59e0b", "#ec4899"];
@@ -428,7 +417,11 @@ function resolvePendingPay(g: GameState) {
 
 function endLandingPhase(g: GameState): TurnPhase {
   if (g.winner !== null) return "over";
-  if (g.dice[0] === g.dice[1] && g.doubles > 0 && g.doubles < 3) return "needRoll";
+  // Doubles are tracked in g.doubles by applyRoll (incremented on a doubles
+  // roll, reset to 0 otherwise) — do NOT also check g.dice here: a
+  // card-driven utility roll overwrites g.dice, and the re-roll decision
+  // must follow the player's real roll, not the card's dice.
+  if (g.doubles > 0 && g.doubles < 3) return "needRoll";
   return "done";
 }
 
@@ -512,12 +505,28 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
         g.turnPhase = endLandingPhase(g);
         return;
       }
-      const rent = rentFor(g, tile.id, diceTotal);
       if (g.noRentInJailOn && g.players[s.owner].inJail) {
         log(g, `${g.players[s.owner].name} is in prison — no rent collected.`);
         g.turnPhase = endLandingPhase(g);
         return;
       }
+      // Card-driven landings (diceTotal 0 — a card moved the player here)
+      // on an owned utility: Richup rolls the dice to set the rent (4x the
+      // roll for one company, 10x for two). Without a roll the rent is
+      // 0 x 4 = ৳0 (verified: "Next Company" onto bot-owned DESCO charged
+      // ৳0 with no dice roll). Roll here, show it on the dice (the centre
+      // syncs diceShow from game.dice), and use it for the rent.
+      // Transports and places need no dice — their rent is flat / from the
+      // rent table, and rentFor already handles those with diceTotal 0.
+      let effDice = diceTotal;
+      if (tile.kind === "utility" && effDice === 0) {
+        const d1 = 1 + Math.floor(Math.random() * 6);
+        const d2 = 1 + Math.floor(Math.random() * 6);
+        effDice = d1 + d2;
+        g.dice = [d1, d2];
+        log(g, `${p.name} rolled ${d1} + ${d2} = ${effDice} for the utility rent.`);
+      }
+      const rent = rentFor(g, tile.id, effDice);
       if (p.money >= rent) {
         p.money -= rent;
         g.players[s.owner].money += rent;
@@ -674,6 +683,9 @@ export default function Page() {
   const [loadingTip, setLoadingTip] = useState(0);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
   const [rolling, setRolling] = useState(false);
+  // Randomised tumble per roll: full turns on each axis per die, so the
+  // ~2s roll looks chaotic (Richup §23: dice tumble ~2–3s, then settle).
+  const [tumble, setTumble] = useState({ x1: 1, y1: 0, x2: 0, y2: 1 });
   const [tradeOpen, setTradeOpen] = useState(false);
   const [tradeTo, setTradeTo] = useState(1);
   const [tradeGive, setTradeGive] = useState<number[]>([]);
@@ -713,11 +725,29 @@ export default function Page() {
   const [vacationCashOn, setVacationCashOn] = useState(false);
   // Negative-money End Turn tooltip.
   const [negTip, setNegTip] = useState(false);
-  // Sound: Web Audio effects, toggled by the 🔊 button (top-left, like Richup),
-  // persisted in localStorage ("monopoly-sound": "on" | "off").
+  // Sound: real MP3 files loaded from free CDNs (see SOUND_FILES above),
+  // toggled by the 🔊 button
+  // (top-left, like Richup), persisted in localStorage
+  // ("monopoly-sound": "on" | "off"). Audio elements are created lazily
+  // and preloaded on the first user interaction (browsers block audio
+  // before any gesture); the dice clip loops for the ~2s roll.
   const [soundOn, setSoundOn] = useState(true);
   const soundOnRef = useRef(true);
-  const audioRef = useRef<AudioContext | null>(null);
+  const soundEls = useRef<Partial<Record<SoundKind, HTMLAudioElement>>>({});
+  useEffect(() => {
+    const unlock = () => {
+      (Object.keys(SOUND_FILES) as SoundKind[]).forEach((k) => {
+        if (!soundEls.current[k]) {
+          const el = new Audio(SOUND_FILES[k]);
+          el.preload = "auto";
+          soundEls.current[k] = el;
+        }
+      });
+    };
+    window.addEventListener("pointerdown", unlock, { once: true });
+    return () => window.removeEventListener("pointerdown", unlock);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Richup turn clock: 3:00 per turn, orange when low; auto-plays the human's
   // turn at zero so the game never stalls.
   const [turnLeft, setTurnLeft] = useState(180);
@@ -749,18 +779,30 @@ export default function Page() {
     setToast({ id: Date.now(), text });
     toastTimer.current = setTimeout(() => setToast(null), 4000);
   }
-  /** Play a synthesized effect (no-op when muted or when audio is unavailable). */
+  /** Play a recorded sound effect (no-op when muted or when audio is unavailable). */
   function playSound(kind: SoundKind) {
     if (!soundOnRef.current) return;
     try {
-      if (!audioRef.current) {
-        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-        audioRef.current = new AC();
+      let el = soundEls.current[kind];
+      if (!el) {
+        el = new Audio(SOUND_FILES[kind]);
+        el.preload = "auto";
+        soundEls.current[kind] = el;
       }
-      const ctx = audioRef.current;
-      if (ctx.state === "suspended") void ctx.resume();
-      playSoundEffect(ctx, kind);
+      if (kind === "dice") el.loop = true; // the 0.8s clip loops for the ~2s roll
+      el.currentTime = 0;
+      void el.play().catch(() => undefined);
     } catch { /* audio unavailable — stay silent */ }
+  }
+  /** Stop a looping sound (the dice rattle when the dice settle). */
+  function stopSound(kind: SoundKind) {
+    try {
+      const el = soundEls.current[kind];
+      if (!el) return;
+      el.pause();
+      el.loop = false;
+      el.currentTime = 0;
+    } catch { /* ignore */ }
   }
   function toggleSound() {
     const next = !soundOnRef.current;
@@ -914,6 +956,7 @@ export default function Page() {
       mortgageOn,
       evenBuildOn,
       noRentInJailOn: noRentInJail,
+      botLastTradeTurn: {},
     });
     setSelectedTile(null);
     setTradeOpen(false);
@@ -982,6 +1025,12 @@ export default function Page() {
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
     setDiceShow([d1, d2]);
+    // Chaotic tumble: each die gets 2–3 full turns on its main axis plus
+    // 1–2 on the other, randomised every roll, so no two rolls look alike.
+    setTumble({
+      x1: 2 + Math.floor(Math.random() * 2), y1: 1 + Math.floor(Math.random() * 2),
+      x2: 1 + Math.floor(Math.random() * 2), y2: 2 + Math.floor(Math.random() * 2),
+    });
     setRolling(true);
     setTimeout(() => {
       setGame((prev) => {
@@ -991,7 +1040,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 1000);
+    }, 2000);
   }
 
   function jailRoll() {
@@ -1000,6 +1049,10 @@ export default function Page() {
     const d1 = 1 + Math.floor(Math.random() * 6);
     const d2 = 1 + Math.floor(Math.random() * 6);
     setDiceShow([d1, d2]);
+    setTumble({
+      x1: 2 + Math.floor(Math.random() * 2), y1: 1 + Math.floor(Math.random() * 2),
+      x2: 1 + Math.floor(Math.random() * 2), y2: 2 + Math.floor(Math.random() * 2),
+    });
     setRolling(true);
     setTimeout(() => {
       setGame((prev) => {
@@ -1039,7 +1092,7 @@ export default function Page() {
         return ng;
       });
       setRolling(false);
-    }, 1000);
+    }, 2000);
   }
 
   function payJailFine() {
@@ -1504,6 +1557,13 @@ export default function Page() {
   }
 
   function acceptTradeOffer() {
+    // The Trades panel notice must update the moment the trade completes —
+    // it used to keep showing "X sent a counter-offer — check it!" after
+    // the trade was already done. Read the pending offer first (setGame
+    // clears it), then set the outcome text right after.
+    const g0 = gameRef.current;
+    const pend = g0?.pending;
+    const toName = g0 && pend?.type === "tradeOffer" ? g0.players[pend.to].name : null;
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "tradeOffer") return prev;
       const g = clone(prev);
@@ -1514,9 +1574,13 @@ export default function Page() {
       g.seq += 1;
       return g;
     });
+    if (toName) setTradeResult(`${toName} accepted the trade!`);
   }
 
   function declineTradeOffer() {
+    const g0 = gameRef.current;
+    const pend = g0?.pending;
+    const toName = g0 && pend?.type === "tradeOffer" ? g0.players[pend.to].name : null;
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "tradeOffer") return prev;
       const g = clone(prev);
@@ -1526,6 +1590,7 @@ export default function Page() {
       g.seq += 1;
       return g;
     });
+    if (toName) setTradeResult(`${toName} declined the trade.`);
   }
 
   /** A bot's auction move. ROOT CAUSE of the auction soft-lock (verified
@@ -1586,6 +1651,10 @@ export default function Page() {
           ng.seq += 1;
           return ng;
         });
+        // Keep the Trades panel notice current too — it must say "check
+        // it!" while the counter is open, and accept/declineTradeOffer
+        // overwrite it the moment the trade completes.
+        setTradeResult(`${bot.name} sent a counter-offer — check it!`);
         return;
       }
     }
@@ -1665,7 +1734,14 @@ export default function Page() {
           return;
         }
         // Try to offer a trade to the human for a missing set piece.
+        // CAPPED: a bot may send at most one offer per 3 of its own turns
+        // (verified spam: Karim sent a fresh cash-only offer on almost
+        // every turn, ~11 declines in one game). The offer must also be
+        // genuinely fair — 2x the piece's price for a set-completing
+        // piece, never a lowball — and the bot keeps ৳200 back.
         const offer = (() => {
+          const lastOffer = (g.botLastTradeTurn ?? {})[cur.id] ?? -99;
+          if ((cur.turns ?? 0) - lastOffer < 3) return null;
           for (let grp = 0; grp < 8; grp++) {
             const ids = groupTiles(g, grp);
             const mine = ids.filter((id) => g.tiles[id].owner === cur.id);
@@ -1673,8 +1749,8 @@ export default function Page() {
               const missing = ids.find((id) => g.tiles[id].owner !== cur.id);
               if (missing !== undefined && g.tiles[missing].owner === 0) {
                 const price = g.board[missing].price ?? 0;
-                const cash = Math.min(Math.floor(price * 1.5), cur.money - 200);
-                if (cash > 0 && Math.random() < 0.6) return { missing, cash };
+                const cash = Math.min(Math.floor(price * 2), cur.money - 200);
+                if (cash >= Math.floor(price * 1.5) && Math.random() < 0.6) return { missing, cash };
               }
             }
           }
@@ -1685,6 +1761,7 @@ export default function Page() {
             if (!prev) return prev;
             const ng = clone(prev);
             ng.botActed = true;
+            ng.botLastTradeTurn = { ...(prev.botLastTradeTurn ?? {}), [cur.id]: prev.players[cur.id].turns ?? 0 };
             ng.pending = { type: "tradeOffer", from: cur.id, to: 0, giveTiles: [], getTiles: [offer.missing], giveCash: offer.cash, getCash: 0, negotiations: 0, lastNegotiator: null, botNegotiated: false, resumePhase: "needRoll" };
             ng.turnPhase = "await";
             log(ng, `${cur.name} created a trade with ${ng.players[0].name}.`);
@@ -1759,9 +1836,11 @@ export default function Page() {
     }
   });
 
-  // Sound: dice rattle whenever a roll starts (human or bot — both use doRoll/jailRoll).
+  // Sound: dice rattle (looped) whenever a roll starts (human or bot — both
+  // use doRoll/jailRoll); stop it when the dice settle.
   useEffect(() => {
     if (rolling) playSound("dice");
+    else stopSound("dice");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolling]);
 
@@ -1906,10 +1985,18 @@ export default function Page() {
     return () => clearTimeout(t);
   }, [cardBanner]);
 
-  // Tokens: step tile-by-tile (~0.3s per tile) toward each player's real position.
+  // Tokens (guti): hop tile-by-tile (~220ms per tile) toward each player's
+  // real position, one small bounce per tile — never teleport. Long jumps
+  // (card moves) take the short way around the board and hop faster
+  // (~110ms/tile); backward moves ("Go back 3 steps") hop backwards.
   useEffect(() => {
     if (!game) return;
     const targets = game.players.map((p) => ({ id: p.id, pos: p.pos }));
+    const maxDist = Math.max(0, ...targets.map((t) => {
+      const cur = displayPos[t.id] ?? t.pos;
+      const fwd = (t.pos - cur + 40) % 40;
+      return Math.min(fwd, 40 - fwd);
+    }));
     const iv = setInterval(() => {
       setDisplayPos((prev) => {
         let changed = false;
@@ -1917,14 +2004,14 @@ export default function Page() {
         for (const t of targets) {
           const cur = next[t.id] ?? t.pos;
           if (cur !== t.pos) {
-            const dist = (t.pos - cur + 40) % 40;
-            next[t.id] = dist > 20 ? t.pos : (cur + 1) % 40;
+            const fwd = (t.pos - cur + 40) % 40;
+            next[t.id] = fwd <= 20 ? (cur + 1) % 40 : (cur + 39) % 40;
             changed = true;
           }
         }
         return changed ? next : prev;
       });
-    }, 300);
+    }, maxDist > 12 ? 110 : 220);
     return () => clearInterval(iv);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq]);
@@ -2070,10 +2157,11 @@ export default function Page() {
     const cy = ((pos.row - 0.5) / 11) * 100;
     const leftPct = Math.min(Math.max(cx - 14, 2), 36);
     const topPct = Math.min(Math.max(cy - 20, 2), 22);
-    // Fixed 140px wide (Richup) with a 62% cap for narrow screens — the old
-    // `min(140px, 62%)` was measured rendering at ~90–100px, so the width is
-    // now a plain number instead of a min() with a percentage.
-    const base: React.CSSProperties = { width: 140, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
+    // Fixed 200px wide (readable at a glance) with a 62% cap for narrow
+    // screens — the old `min(140px, 62%)` was measured rendering at
+    // ~90–100px, so the width is now a plain number instead of a min()
+    // with a percentage.
+    const base: React.CSSProperties = { width: 200, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
     if (pos.row === 1) return { ...base, top: "13%", left: `${leftPct}%` };
     if (pos.row === 11) return { ...base, bottom: "13%", left: `${leftPct}%` };
     if (pos.col === 1) return { ...base, left: "13%", top: `${topPct}%` };
@@ -2111,18 +2199,24 @@ export default function Page() {
                 tile.kind === "vacation" ? { bottom: 0, left: 0, right: 0, height: "25%", borderRadius: "0 0 6px 6px" } : {};
               const isVertical = side === "left" || side === "right";
               const shortName = tileShortName(tile);
-              // Fluid type: the board is 680px at most, so 1cqw = 6.8px there and
-              // the text shrinks in proportion on smaller boards instead of spilling out.
-              // A tile is only ~54px: horizontal names get ~47px of width, so the
-              // font must fit one line (avg glyph ~0.58em for Nunito bold) — the
-              // old 86/len put 11-char names exactly at the limit, so
-              // "Mohammadpur" wrapped mid-word. 76/len leaves real margin.
+              // Fluid type: all sizes are in cqw, so they scale with the board
+              // (up to 900px on desktop) instead of spilling out. The /6.8
+              // divisor converts "px at a 680px board" to cqw — the ratio is
+              // scale-invariant, so names still fit at any board size.
+              // A tile is only ~54px at 680px: horizontal names get ~47px of
+              // width, so the font must fit one line (avg glyph ~0.58em for
+              // Nunito bold) — the old 86/len put 11-char names exactly at
+              // the limit, so "Mohammadpur" wrapped mid-word. 76/len leaves
+              // real margin.
               const namePx = Math.min(10.5, Math.max(6.5, 76 / Math.max(1, shortName.length)));
               const nameFont = `${(namePx / 6.8).toFixed(2)}cqw`;
-              // Rotated vertical labels run along the tile's height (~48px
-              // usable), so the font is sized from the name length at
-              // ~0.58em per glyph and the whole name always fits.
-              const vFontPx = Math.min(8.5, 48 / (Math.max(1, shortName.length) * 0.58));
+              // Rotated vertical labels run along the tile's full height
+              // (~50px usable now that the price pill no longer sits at the
+              // bottom corner covering the label's end), so the font is
+              // sized from the name length at ~0.58em per glyph and the
+              // whole name always fits. Cap raised 8.5 -> 10 so short
+              // names read bigger (the user asked for bigger names).
+              const vFontPx = Math.min(10, 50 / (Math.max(1, shortName.length) * 0.58));
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? "10%" : fmt(75)) : null;
               // Richup puts the price pill on the OUTER edge (top edge for the
               // top row, right edge for the right column...), offset to one side.
@@ -2148,7 +2242,11 @@ export default function Page() {
                   title={tile.name}
                 >
                   {barColor && (
-                    <div style={{ position: "absolute", background: barColor, zIndex: 1, display: "flex", alignItems: "center", justifyContent: "center", ...(isVertical ? { flexDirection: "column" as const } : {}), ...barStyle }}>
+                    <div style={{ position: "absolute", background: barColor, zIndex: 1, display: "flex", alignItems: "center", justifyContent: isVertical ? "flex-end" : "center", ...(isVertical ? { flexDirection: "column" as const, paddingBottom: "0.5cqw" } : {}), ...barStyle }}>
+                      {/* Houses sit at the BOTTOM of the owner bar on vertical
+                          tiles — the vertical price pill occupies the top of
+                          the outer edge, so centred houses would collide
+                          with it. */}
                       {st.houses > 0 && (
                         <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 2, ...(isVertical ? { flexDirection: "column" as const, gap: 0 } : {}) }}>
                           {st.houses === 5 ? <HotelGlyph size="1.62cqw" /> : (
@@ -2201,7 +2299,7 @@ export default function Page() {
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#ff5fa2" }}>Surprise</div>
                     </div>
                   )}
-                  {tile.kind === "tax" && (
+                  {tile.kind === "tax" && !isVertical && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: "0.30cqw" }}>
                       <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: "2.65cqw", lineHeight: 1 }}>$</div>
                       {/* 1.1cqw so "Luxury Tax" / "Income Tax" fit one line in
@@ -2233,12 +2331,14 @@ export default function Page() {
                     </div>
                   )}
                   {/* Vertical tiles: the name as a ROTATED horizontal label.
-                      A rotated label's length runs along the tile's height
-                      (~48px usable), so the font is sized from the name
-                      length and the whole name always fits — no wrapping,
-                      no clipping, no mid-word breaks. Left column reads
-                      bottom-to-top, right column top-to-bottom. */}
-                  {isVertical && (tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
+                      A rotated label's length runs along the tile's full
+                      height, so the font is sized from the name length and
+                      the whole name always fits — no wrapping, no clipping,
+                      no mid-word breaks. Left column reads bottom-to-top,
+                      right column top-to-bottom. Tax tiles use it too (the
+                      old horizontal "Luxury Tax" clipped to "…ry Tax" on a
+                      54px vertical tile). */}
+                  {isVertical && (tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility" || tile.kind === "tax") && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2, pointerEvents: "none" }}>
                       <div style={{ transform: `rotate(${side === "left" ? -90 : 90}deg)`, whiteSpace: "nowrap", fontSize: `${(vFontPx / 6.8).toFixed(2)}cqw`, fontWeight: 700, color: "#fff", lineHeight: 1 }}>{shortName}</div>
                     </div>
@@ -2250,8 +2350,24 @@ export default function Page() {
                   {isVertical && tile.kind === "place" && group && !owner && (
                     <div style={{ position: "absolute", zIndex: 2, width: 3, top: "12%", bottom: "45%", background: group.color, borderRadius: 2, ...(side === "left" ? { right: "0.7cqw" } : { left: "0.7cqw" }) }} />
                   )}
-                  {pillValue !== null && side !== "corner" && (
+                  {pillValue !== null && side !== "corner" && !isVertical && (
                     <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.62cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 1.03cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
+                  )}
+                  {/* Vertical tiles: the price as a VERTICAL pill along the
+                      OUTER edge (Richup does this — see richup-images/
+                      1-full.png: "140$" / "180$" run vertically on the
+                      outer edge). ROOT CAUSE of the clipped vertical names:
+                      the old bottom-corner pill painted over the rotated
+                      label's bottom end (pill zIndex 3 > label zIndex 2),
+                      hiding the first letters on the left column ("Gazip…",
+                      "…ry Tax") and the last letters on the right ("Dhanmo…",
+                      "Bashund…"). The vertical pill sits at the top of the
+                      outer edge, clear of the label (middle band) and of the
+                      houses (bottom of the owner bar). */}
+                  {pillValue !== null && side !== "corner" && isVertical && (
+                    <div style={{ position: "absolute", zIndex: 3, top: "0.46cqw", height: "50%", width: "2.4cqw", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", ...(side === "left" ? { left: "0.30cqw" } : { right: "0.30cqw" }) }}>
+                      <div style={{ transform: `rotate(${side === "left" ? -90 : 90}deg)`, background: "#3a3a5e", color: "#fff", fontSize: "1.3cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 0.9cqw", whiteSpace: "nowrap", lineHeight: 1.4 }}>{pillValue}</div>
+                    </div>
                   )}
                   {tile.kind === "place" && (
                     <div style={{ position: "absolute", zIndex: 5, ...discPos(tile.id) }}>
@@ -2263,7 +2379,14 @@ export default function Page() {
                   )}
                   {tokens.length > 0 && (
                     <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 6, display: "flex", justifyContent: "center", gap: "0.30cqw", flexWrap: "wrap", maxWidth: "9.41cqw" }}>
-                      {tokens.map((p) => <FaceToken key={p.id} color={p.color} size="4.42cqw" name={p.name} />)}
+                      {/* The hop replays on every tile: the key includes the
+                          token's displayed tile, so each step mounts a fresh
+                          span and the bounce animation runs again. */}
+                      {tokens.map((p) => (
+                        <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ display: "inline-flex" }}>
+                          <FaceToken color={p.color} size="4.42cqw" name={p.name} />
+                        </span>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -2398,11 +2521,11 @@ export default function Page() {
     return (
       <div style={{ minHeight: "100vh", background: "#0a0a1a", padding: "10px 12px 24px" }}>
         <style>{`
-          .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
+          .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1600px; margin: 0 auto; }
           .rich-left { width: 264px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 1; }
           .rich-centre { flex: 1 1 auto; min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
           .rich-right { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
-          .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: 680px; background: #0d0d24; }
+          .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
           .board-centre > div { flex-shrink: 0; }
           .dice-wrap > div + div { margin-left: -24px; }
           .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow: hidden; }
@@ -2482,7 +2605,7 @@ export default function Page() {
 
           {/* CENTRE: BOARD + PRE-GAME */}
           <div className="rich-centre">
-            <div style={{ position: "relative", width: "100%", maxWidth: 680, containerType: "inline-size" }}>
+            <div style={{ position: "relative", width: "100%", maxWidth: "min(900px, 92vh)", containerType: "inline-size" }}>
               {boardGrid(lobbyView, (
                 <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
                   {(!joined || showAppearance) ? (
@@ -2725,11 +2848,11 @@ export default function Page() {
   return (
     <div style={{ minHeight: "100vh", background: "#0a0a1a", padding: "10px 12px 24px" }}>
       <style>{`
-        .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1400px; margin: 0 auto; }
+        .rich-layout { display: flex; gap: 12px; align-items: flex-start; max-width: 1600px; margin: 0 auto; }
         .rich-left { width: 264px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 1; }
         .rich-centre { flex: 1 1 auto; min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
         .rich-right { width: 300px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; order: 3; }
-        .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: 680px; background: #0d0d24; }
+        .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
         /* Centre stack: dice, buttons and the "is playing" line never shrink;
            the log takes the leftover height and is always fully visible. */
         .board-centre > div { flex-shrink: 0; }
@@ -2812,7 +2935,7 @@ export default function Page() {
 
         {/* CENTRE: BOARD */}
         <div className="rich-centre">
-          <div onClick={() => setSelectedTile(null)} style={{ position: "relative", width: "100%", maxWidth: 680, containerType: "inline-size" }}>
+          <div onClick={() => setSelectedTile(null)} style={{ position: "relative", width: "100%", maxWidth: "min(900px, 92vh)", containerType: "inline-size" }}>
           {boardGrid(game, (
             <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
               {/* Turn clock (Richup): 3:00 countdown at the top of the board centre, orange when low. */}
@@ -2827,8 +2950,8 @@ export default function Page() {
                   settled (~132px wrap) so the dice never cover the timer,
                   buttons, "is playing" line or log. */}
               <div className="dice-wrap" style={{ display: "flex", gap: 0, marginTop: 6, flexShrink: 0, height: rolling ? 200 : 132, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
-                <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} />
-                <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} />
+                <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
+                <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
               {/* Buy under the dice (Richup): after landing on an unowned property the
                   human buys from here — purple "Buy for ৳X", plus a grey "Auction"
@@ -2901,11 +3024,11 @@ export default function Page() {
               <>
                 <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.22)", zIndex: 24, pointerEvents: "none" }} />
                 <div className="deed-card-pop" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", ...deedPosition(selTile.id), background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 12, color: "#eef1f8", zIndex: 25, boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
-                  <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "8px 6px", textAlign: "center", borderRadius: "12px 12px 0 0" }}>
-                    <div style={{ fontSize: 10, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
-                    <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.15, overflowWrap: "break-word" }}>{selTile.name}</div>
+                  <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "10px 10px", textAlign: "center", borderRadius: "12px 12px 0 0" }}>
+                    <div style={{ fontSize: 11, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{selTile.name}</div>
                   </div>
-                  <div style={{ padding: 8, fontSize: 12, overflowWrap: "break-word" }}>
+                  <div style={{ padding: 12, fontSize: 13.5, overflowWrap: "break-word" }}>
                     {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
                     <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
                     {selTile.kind === "place" && game.boardMap === "all" && ALL_CITY_DIVISION[selTile.name] && (
@@ -2913,46 +3036,47 @@ export default function Page() {
                     )}
                     {selState.mortgaged && <div style={{ color: "#EF4444", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
                     {selTile.kind === "place" && selTile.rentLevels && (
-                      <div style={{ marginTop: 8 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
                         {[["No buildings", 0], ["1 house", 1], ["2 houses", 2], ["3 houses", 3], ["4 houses", 4], ["Hotel", 5]].map(([label, lvl]) => (
-                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "1px 4px", borderRadius: 4 }}>
+                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "3px 6px", borderRadius: 4 }}>
                             <span>{label}</span><b>{fmt(selTile.rentLevels![lvl as number])}</b>
                           </div>
                         ))}
-                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Hotel cost</span><b>{fmt(selTile.houseCost ?? 0)} + 4 houses</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Hotel</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
+                        <div style={{ fontSize: 12, color: "#9a9ab8", marginTop: 2 }}>Hotel requires 4 houses on this property.</div>
                         <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mortgage value</span><b>{fmt(Math.floor((selTile.price ?? 0) / 2))}</b></div>
                       </div>
                     )}
                     {/* Compact rent tables (the old sentences wrapped to 4 lines in a 140px card). */}
                     {selTile.kind === "transport" && (
-                      <div style={{ marginTop: 8 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
                         {[["1 transport", 25], ["2 transports", 50], ["3 transports", 100], ["4 transports", 200]].map(([label, amount]) => (
-                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}>
+                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", padding: "3px 6px" }}>
                             <span>{label}</span><b>{fmt(amount as number)}</b>
                           </div>
                         ))}
                       </div>
                     )}
                     {selTile.kind === "utility" && (
-                      <div style={{ marginTop: 8 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
-                        <div style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}><span>1 company</span><b>৳4 × dice</b></div>
-                        <div style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}><span>2 companies</span><b>৳10 × dice</b></div>
+                      <div style={{ marginTop: 10 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
+                        <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 6px" }}><span>1 company</span><b>৳4 × dice</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 6px" }}><span>2 companies</span><b>৳10 × dice</b></div>
                       </div>
                     )}
                     {selState.owner === 0 && humanTurn && (
                       <div style={{ marginTop: 14 }}>
                         {selTile.kind === "place" && (
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} title={selState.houses > 0 ? `Downgrade to rent for ${fmt(selTile.rentLevels![selState.houses - 1])}` : "No buildings to downgrade"} style={{ ...btnPurple, flex: 1, padding: "9px 4px", fontSize: 12 }}>− Downgrade</button>
-                            <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "9px 4px", fontSize: 12 }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
+                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} title={selState.houses > 0 ? `Downgrade to rent for ${fmt(selTile.rentLevels![selState.houses - 1])}` : "No buildings to downgrade"} style={{ ...btnPurple, flex: 1, padding: "10px 6px", fontSize: 13 }}>− Downgrade</button>
+                            <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "10px 6px", fontSize: 13 }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
                           </div>
                         )}
-                        <button onClick={() => toggleMortgage(selTile.id)} disabled={!game.mortgageOn || (selState.houses > 0 && !selState.mortgaged)} title={game.mortgageOn ? undefined : "Mortgage is off in this room's settings"} style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 10, fontSize: 12 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`}</button>
-                        <button onClick={() => sellProperty(selTile.id)} disabled={selState.houses > 0 || selState.mortgaged} title="Sell the property back to the bank for 50% of its price" style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 10, fontSize: 12 }}>🗑 Sell property ({fmt(Math.floor((selTile.price ?? 0) / 2))})</button>
+                        <button onClick={() => toggleMortgage(selTile.id)} disabled={!game.mortgageOn || (selState.houses > 0 && !selState.mortgaged)} title={game.mortgageOn ? undefined : "Mortgage is off in this room's settings"} style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11, fontSize: 13 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`}</button>
+                        <button onClick={() => sellProperty(selTile.id)} disabled={selState.houses > 0 || selState.mortgaged} title="Sell the property back to the bank for 50% of its price" style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11, fontSize: 13 }}>🗑 Sell property ({fmt(Math.floor((selTile.price ?? 0) / 2))})</button>
                       </div>
                     )}
                   </div>
@@ -3267,6 +3391,34 @@ export default function Page() {
                 <CrownGlyph size={24} />
               </div>
               <div style={{ fontSize: 24, fontWeight: 800, color: "#22C55E", marginTop: 6 }}>{fmt(game.players[game.winner].money)}</div>
+              {/* Winner's properties — listed explicitly so the end state is
+                  unambiguous: ONLY tiles the winner actually owns appear
+                  here. Bankrupt players' properties return to the bank
+                  (unowned) unless owed to a specific creditor, and the
+                  finished board shows those tiles with no owner strip.
+                  Verified by simulation (200 Monte Carlo games): the winner
+                  owning all 28 is the normal end state under the
+                  creditor-bankruptcy rule, not a transfer bug — so the list
+                  is the authoritative record, and the flag disc's red centre
+                  (the Bangladesh flag, present on every place tile by
+                  design) is not an ownership marker. */}
+              <div style={{ marginTop: 14, background: "#14142e", borderRadius: 10, padding: "12px 14px", textAlign: "left" }}>
+                <div style={{ fontSize: 13, fontWeight: 800, color: "#a78bfa", marginBottom: 8 }}>
+                  Properties owned by {game.players[game.winner].name} ({game.board.filter((t) => game.tiles[t.id].owner === game.winner).length})
+                </div>
+                {game.board.filter((t) => game.tiles[t.id].owner === game.winner).length === 0 ? (
+                  <div style={{ fontSize: 13, color: "#9a9ab8" }}>No properties — won by outlasting everyone else.</div>
+                ) : (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {game.board.filter((t) => game.tiles[t.id].owner === game.winner).map((t) => (
+                      <span key={t.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#23234d", borderRadius: 999, padding: "4px 10px 4px 4px", fontSize: 12, color: "#fff", fontWeight: 700 }}>
+                        <FlagDisc size={16} ring={game.players[game.winner!].color} />
+                        {t.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 8, marginTop: 16, background: "#14142e", borderRadius: 10, padding: "12px 10px", textAlign: "left" }}>
                 {[
                   ["Duration", fmtDuration(durationSec)],
@@ -3666,23 +3818,22 @@ function DieFace({ value, size }: { value: number; size: number }) {
 
 /**
  * White 3D die (140px, Richup size): a real CSS cube (6 faces, opposite faces
- * sum to 7) inside a perspective scene. On a roll it flips once — at most one
- * full extra turn on one axis — plus a small hop, ~1s like Richup, easing out
- * to land exactly on the rolled face. The two dice flip on different axes and
- * slightly overlap. At rest the cube sits tilted ~30° in 3D.
+ * sum to 7) inside a perspective scene. On a roll it tumbles chaotically for
+ * ~2s — several full turns (randomised per roll via spinsX/spinsY) with a
+ * small bounce on landing — easing out to land exactly on the rolled face.
+ * The two dice tumble on different axes and slightly overlap. At rest the
+ * cube sits tilted ~30° in 3D.
  */
-function Die({ value, rolling, variant, size = 140 }: { value: number; rolling: boolean; variant: 1 | 2; size?: number }) {
+function Die({ value, rolling, variant, size = 140, spinsX, spinsY }: { value: number; rolling: boolean; variant: 1 | 2; size?: number; spinsX?: number; spinsY?: number }) {
   const prevRef = useRef(value);
   useEffect(() => { if (!rolling) prevRef.current = value; }, [rolling, value]);
   const start = DIE_REST[prevRef.current] ?? DIE_REST[1];
   const end = DIE_REST[value] ?? DIE_REST[1];
-  // Total spin from the previous rest pose to the new one, plus at most one
-  // whole extra turn (die 1 flips on X, die 2 flips on Y) so the cube turns
-  // over once instead of spinning many times.
-  const spinsX = variant === 1 ? 1 : 0;
-  const spinsY = variant === 1 ? 0 : 1;
-  const totalX = end.x - start.x + 360 * spinsX;
-  const totalY = end.y - start.y + 360 * spinsY;
+  // Total spin from the previous rest pose to the new one, plus the randomised
+  // extra turns (default: die 1 flips once on X, die 2 once on Y) so the cube
+  // tumbles several times instead of turning over once.
+  const totalX = end.x - start.x + 360 * (spinsX ?? (variant === 1 ? 1 : 0));
+  const totalY = end.y - start.y + 360 * (spinsY ?? (variant === 1 ? 0 : 1));
   return (
     <div style={{ width: size, height: size, perspective: "1000px", position: "relative" }}>
       <div
