@@ -46,7 +46,8 @@ interface TileState {
 
 type CardEffect =
   | { type: "money"; amount: number }
-  | { type: "moveTo"; target: "go" | "jail" | "vacation" | "nearestTransport" | "nearestUtility" | "expensive" | "cheap" }
+  | { type: "moveTo"; target: "go" | "jail" | "vacation" | "nearestTransport" | "nearestUtility" | "firstTransport" | "expensive" | "cheap" }
+  | { type: "moveToTile"; tile: number } // advance to one exact tile (Dhaka-mapped Richup destinations)
   | { type: "jailCard" }
   | { type: "payPerHouse"; perHouse: number; perHotel: number }
   | { type: "collectFromAll"; amount: number }
@@ -182,46 +183,58 @@ const LOADING_TIPS = [
 const TREASURE_CARDS: Card[] = [
   { id: "t1", title: "Eid Bonus", text: "Eid bonus from your office. Collect 100$.", effect: { type: "money", amount: 100 } },
   { id: "t2", title: "Trading Stocks", text: "From trading stocks you earned 50$.", effect: { type: "money", amount: 50 } },
-  { id: "t3", title: "Good Business", text: "Beneficial business decisions. You made a profit of 25$.", effect: { type: "money", amount: 25 } },
+  { id: "t3", title: "Happy Birthday", text: "Happy birthday! Collect $10 from every player.", effect: { type: "collectFromAll", amount: 10 } },
   { id: "t4", title: "School Fees", text: "Admission fees for your child. Pay 50$.", effect: { type: "money", amount: -50 } },
-  { id: "t5", title: "Sibling Gift", text: "You received 100$ from your sibling.", effect: { type: "money", amount: 100 } },
-  { id: "t6", title: "Phone Repair", text: "Your phone died. Pay 50$ for a repair.", effect: { type: "money", amount: -50 } },
+  { id: "t5", title: "Tax Refund", text: "Tax refund. Collect $100.", effect: { type: "money", amount: 100 } },
+  { id: "t6", title: "Out of Gas", text: "Your car has ran out of gas. Pay $50.", effect: { type: "money", amount: -50 } },
   { id: "t7", title: "Lottery Prize", text: "You got a lottery prize. Receive 15$.", effect: { type: "money", amount: 15 } },
   { id: "t8", title: "Renovation", text: "It's time to renovate your properties. Pay 30$ per house and 120$ per hotel you own.", effect: { type: "payPerHouse", perHouse: 30, perHotel: 120 } },
   { id: "t9", title: "Festival Collection", text: "Everyone contributes to the neighbourhood festival. Collect 50$ from each player.", effect: { type: "collectFromAll", amount: 50 } },
   { id: "t10", title: "Advance to START", text: "Advance to START and collect 300$.", effect: { type: "moveTo", target: "go" } },
   { id: "t11", title: "Get Out of Jail Free", text: "Keep this card. Use it to leave Jail without paying.", effect: { type: "jailCard" } },
   { id: "t12", title: "Car Insurance", text: "Car rental insurance. Pay 60$.", effect: { type: "money", amount: -60 } },
-  { id: "t13", title: "Gift Cards", text: "From gift cards you get 100$.", effect: { type: "money", amount: 100 } },
+  { id: "t13", title: "Found Wallet", text: "You found a wallet containing some cash. Collect $200.", effect: { type: "money", amount: 200 } },
   { id: "t14", title: "Flood Relief", text: "You donated to flood relief. Pay 75$.", effect: { type: "money", amount: -75 } },
   { id: "t15", title: "Advance to Transport", text: "Advance to the nearest transport hub.", effect: { type: "moveTo", target: "nearestTransport" } },
   { id: "t16", title: "Go to Jail", text: "You were caught fare-dodging on the bus. Go directly to Jail.", effect: { type: "moveTo", target: "jail" } },
 ];
 
+/* Surprise deck — Richup texts, Dhaka-mapped destinations: New York ($400)
+   -> Gazipur ($400, the most expensive place); Shanghai ($240) -> Badda
+   ($240, exact price); Venice ($130) -> Dhanmondi ($140, nearest price);
+   TLV Airport -> Hazrat Shahjalal Airport (tile 5, the first transport). */
 const SURPRISE_CARDS: Card[] = [
-  { id: "s1", title: "Prime Property", text: "Advance to the most expensive place on the board.", effect: { type: "moveTo", target: "expensive" } },
-  { id: "s2", title: "Back to Basics", text: "Advance to the cheapest place on the board.", effect: { type: "moveTo", target: "cheap" } },
+  { id: "s1", title: "Adventure to Gazipur", text: "Have an adventure to Gazipur.", effect: { type: "moveTo", target: "expensive" } },
+  { id: "s2", title: "Advance to Badda", text: "Advance to Badda.", effect: { type: "moveToTile", tile: 24 } },
   { id: "s3", title: "Utility Rush", text: "Advance to the nearest utility.", effect: { type: "moveTo", target: "nearestUtility" } },
   { id: "s4", title: "Go to Jail", text: "Caught speeding on the highway. Go directly to Jail.", effect: { type: "moveTo", target: "jail" } },
   { id: "s5", title: "Pardon Card", text: "You drew a Pardon card from the Surprise stack. Keep this card — use it to leave Jail without paying.", effect: { type: "jailCard" } },
-  { id: "s6", title: "Stock Dividend", text: "Stock agency pays you dividend of 60$.", effect: { type: "money", amount: 60 } },
-  { id: "s7", title: "Tax Bill", text: "Pay tax of 20$.", effect: { type: "money", amount: -20 } },
+  { id: "s6", title: "Advance to Start", text: "Advance to Start.", effect: { type: "moveTo", target: "go" } },
+  { id: "s7", title: "Trip to Shahjalal Airport", text: "Take a trip to Hazrat Shahjalal Airport.", effect: { type: "moveTo", target: "firstTransport" } },
   { id: "s8", title: "Move Forward 3", text: "A friend gives you a lift. Advance 3 spaces.", effect: { type: "advance", steps: 3 } },
-  { id: "s9", title: "Treat Everyone", text: "You treated everyone to biryani. Pay 25$ to each player.", effect: { type: "payAll", amount: 25 } },
+  { id: "s9", title: "Lost Bet", text: "You lost a bet. Pay each player $50.", effect: { type: "payAll", amount: 50 } },
   { id: "s10", title: "Collect From All", text: "Your shop did great business. Collect 40$ from each player.", effect: { type: "collectFromAll", amount: 40 } },
   { id: "s11", title: "Building Repairs", text: "Repairs after a storm. Pay 25$ per house and 75$ per hotel.", effect: { type: "payPerHouse", perHouse: 25, perHotel: 75 } },
   { id: "s12", title: "Scholarship", text: "From a scholarship you get 100$.", effect: { type: "money", amount: 100 } },
-  { id: "s13", title: "New Investment", text: "You have a new investment, Receive 150$.", effect: { type: "money", amount: 150 } },
+  { id: "s13", title: "Advance to Dhanmondi", text: "Advance to Dhanmondi.", effect: { type: "moveToTile", tile: 11 } },
   { id: "s14", title: "Ferry Delay", text: "The ferry was late. Move back 3 spaces.", effect: { type: "advance", steps: -3 } },
   { id: "s15", title: "Holiday Trip", text: "Advance to Vacation.", effect: { type: "moveTo", target: "vacation" } },
-  { id: "s16", title: "Next Company", text: "Advance to the next company.", effect: { type: "moveTo", target: "nearestUtility" } },
+  { id: "s16", title: "Next Airport", text: "Advance to the next transport hub.", effect: { type: "moveTo", target: "nearestTransport" } },
 ];
 
 /* ============================== Helpers ============================== */
 
 function fmt(n: number): string {
-  // Richup-style prices: the amount first, "$" after it ("60$", "200$").
-  return n.toLocaleString("en-US") + "$";
+  // Richup: "$" BEFORE the amount, no space ("$60", "$200") — buttons, log
+  // lines, deed tables and player balances (verified from the user's
+  // recording frames f_0107/f_0170: balances read "$1260", "$1300", ...).
+  return "$" + n.toLocaleString("en-US");
+}
+
+/** Tile price pills and trade-slider money pills ONLY: "240 $" (number,
+    SPACE, "$" after) — the only two places Richup puts "$" after. */
+function fmtPill(n: number): string {
+  return n.toLocaleString("en-US") + " $";
 }
 
 /** Richup-style room code: 5 lowercase letters/digits, e.g. "3t352". */
@@ -246,7 +259,8 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 function log(g: GameState, msg: string) {
-  g.log = [msg, ...g.log].slice(0, 120);
+  // Richup log lines never end with a period — strip one trailing ".".
+  g.log = [msg.replace(/\.$/, ""), ...g.log].slice(0, 120);
 }
 
 function tileValue(g: GameState, tileId: number): number {
@@ -378,13 +392,13 @@ function payOrBankrupt(g: GameState, pid: number, amount: number, to: number | n
   if (p.money >= amount) {
     p.money -= amount;
     if (to !== null) g.players[to].money += amount;
-    log(g, `${p.name} paid ${fmt(amount)}${to !== null ? ` to ${g.players[to].name}` : " to the bank"} (${reason}).`);
+    log(g, `${p.name} paid ${fmt(amount)}${to !== null ? ` to ${g.players[to].name}` : " to the bank"}`);
     return true;
   }
   if (liquidate(g, pid, amount)) {
     p.money -= amount;
     if (to !== null) g.players[to].money += amount;
-    log(g, `${p.name} paid ${fmt(amount)}${to !== null ? ` to ${g.players[to].name}` : " to the bank"} (${reason}).`);
+    log(g, `${p.name} paid ${fmt(amount)}${to !== null ? ` to ${g.players[to].name}` : " to the bank"}`);
     return true;
   }
   bankruptPlayer(g, pid, to);
@@ -408,7 +422,7 @@ function resolvePendingPay(g: GameState) {
     p.money -= pend.amount;
     if (pend.to !== null) g.players[pend.to].money += pend.amount;
     else if (pend.toPot) g.vacationPot += pend.amount;
-    log(g, pend.to !== null ? `${p.name} paid ${fmt(pend.amount)} to ${g.players[pend.to].name}.` : pend.toPot ? `${p.name} paid a ${fmt(pend.amount)} tax.` : `${p.name} paid ${fmt(pend.amount)} to the bank (${pend.reason}).`);
+    log(g, pend.to !== null ? `${p.name} paid ${fmt(pend.amount)} to ${g.players[pend.to].name}.` : pend.toPot ? `${p.name} paid a ${fmt(pend.amount)} tax.` : `${p.name} paid ${fmt(pend.amount)} to the bank`);
   };
   if (p.money >= pend.amount) { settle(); g.pending = null; g.turnPhase = endLandingPhase(g); return; }
   if (liquidate(g, pid, pend.amount)) { settle(); g.pending = null; g.turnPhase = endLandingPhase(g); return; }
@@ -444,16 +458,19 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
   const p = g.players[pid];
   if (p.bankrupt || g.winner !== null) { g.turnPhase = "over"; return; }
   const tile = g.board[p.pos];
-  log(g, `${p.name} landed on ${tile.name}.`);
+  const landedName = tile.kind === "go" ? "Start" : tile.name;
+  log(g, `${p.name} landed on ${landedName}.`);
   switch (tile.kind) {
     case "go":
     case "jail":
       g.turnPhase = endLandingPhase(g);
       return;
     case "vacation":
-      log(g, `${p.name} will spend a turn while on vacation.`);
       p.skipTurn = true; // Richup: landing on Vacation costs the player's next turn
-      withdrawVacationPot(g, pid);
+      {
+        const pot = withdrawVacationPot(g, pid);
+        log(g, pot > 0 ? `${p.name} will spend a turn while on vacation. ${fmt(pot)} withdrawn` : `${p.name} will spend a turn while on vacation`);
+      }
       g.turnPhase = endLandingPhase(g);
       return;
     case "gotojail": {
@@ -525,7 +542,6 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
         const d2 = 1 + Math.floor(Math.random() * 6);
         effDice = d1 + d2;
         g.dice = [d1, d2];
-        log(g, `${p.name} rolled ${d1} + ${d2} = ${effDice} for the utility rent.`);
       }
       const rent = rentFor(g, tile.id, effDice);
       if (p.money >= rent) {
@@ -561,30 +577,31 @@ function movePlayer(g: GameState, pid: number, steps: number) {
     if (p.pos === 0) {
       // Landed exactly on START — Richup pays 300$ for landing, 200$ for passing.
       p.money += LAND_GO;
-      log(g, `${p.name} landed on START and received ${fmt(LAND_GO)}.`);
+      log(g, `${p.name} landed on Start and received ${fmt(LAND_GO)}.`);
     } else {
       p.money += PASS_GO;
-      log(g, `${p.name} passed through START and received ${fmt(PASS_GO)}.`);
+      log(g, `${p.name} passed through Start and received ${fmt(PASS_GO)}.`);
     }
   }
 }
 
 // Landing on Vacation withdraws the whole pot (taxes feed it; seeded at 50$).
 // No-op when the Vacation cash room setting is OFF — then there is no pot at all.
-function withdrawVacationPot(g: GameState, pid: number) {
+/** Withdraw the Vacation pot; returns the amount withdrawn (0 when the
+    setting is off or the pot is empty). Callers log the combined Richup
+    line — "X will spend a turn while on vacation. $75 withdrawn". */
+function withdrawVacationPot(g: GameState, pid: number): number {
   const p = g.players[pid];
-  if (!g.vacationCashOn) return;
-  if (g.vacationPot > 0) {
-    const pot = g.vacationPot;
-    p.money += pot;
-    g.vacationPot = 0;
-    log(g, `${p.name} withdrew ${fmt(pot)} from Vacation.`);
-  }
+  if (!g.vacationCashOn || g.vacationPot <= 0) return 0;
+  const pot = g.vacationPot;
+  p.money += pot;
+  g.vacationPot = 0;
+  return pot;
 }
 
 function applyCardEffect(g: GameState, pid: number, card: Card) {
   const p = g.players[pid];
-  log(g, `${p.name} got a ${card.id.startsWith("t") ? "treasure" : "surprise"} card: ${card.title} — ${card.text}`);
+  log(g, `${p.name} got a ${card.id.startsWith("t") ? "treasure" : "surprise"} card: ${card.text}`);
   const eff = card.effect;
   switch (eff.type) {
     case "money": {
@@ -612,12 +629,13 @@ function applyCardEffect(g: GameState, pid: number, card: Card) {
       return;
     }
     case "payAll": {
+      // Richup: one log line per recipient ("X paid $50 to Y"), never a
+      // single "paid $50 to each player" line — payOrBankrupt logs each payment.
       for (const other of activePlayers(g)) {
         if (other.id === pid) continue;
-        if (p.money >= eff.amount) { p.money -= eff.amount; other.money += eff.amount; }
-        else { payOrBankrupt(g, pid, eff.amount, other.id, card.title); if (g.winner !== null || p.bankrupt) return; }
+        payOrBankrupt(g, pid, eff.amount, other.id, card.title);
+        if (g.winner !== null || p.bankrupt) return;
       }
-      log(g, `${p.name} paid ${fmt(eff.amount)} to each player.`);
       g.turnPhase = endLandingPhase(g);
       return;
     }
@@ -639,14 +657,20 @@ function applyCardEffect(g: GameState, pid: number, card: Card) {
       resolveLanding(g, pid, 0);
       return;
     }
+    case "moveToTile": {
+      const old = p.pos; p.pos = eff.tile; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0);
+      return;
+    }
     case "moveTo": {
-      if (eff.target === "go") { p.pos = 0; p.money += LAND_GO; log(g, `${p.name} advanced to START and collected ${fmt(LAND_GO)}.`); g.turnPhase = endLandingPhase(g); return; }
+      if (eff.target === "go") { p.pos = 0; p.money += LAND_GO; log(g, `${p.name} advanced to Start and collected ${fmt(LAND_GO)}.`); g.turnPhase = endLandingPhase(g); return; }
       if (eff.target === "jail") { p.pos = 10; p.inJail = true; p.jailTurns = 0; g.doubles = 0; log(g, `${p.name} got into prison.`); g.turnPhase = "done"; return; }
-      if (eff.target === "vacation") { p.pos = 20; p.skipTurn = true; log(g, `${p.name} will spend a turn while on vacation.`); withdrawVacationPot(g, pid); g.turnPhase = endLandingPhase(g); return; }
+      if (eff.target === "vacation") { p.pos = 20; p.skipTurn = true; const pot = withdrawVacationPot(g, pid); log(g, pot > 0 ? `${p.name} will spend a turn while on vacation. ${fmt(pot)} withdrawn` : `${p.name} will spend a turn while on vacation`); g.turnPhase = endLandingPhase(g); return; }
       if (eff.target === "expensive") { const old = p.pos; p.pos = 39; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       if (eff.target === "cheap") { const old = p.pos; p.pos = 1; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       if (eff.target === "nearestTransport") { const dest = nearestKind(g, p.pos, "transport"); const old = p.pos; p.pos = dest; if (dest < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       if (eff.target === "nearestUtility") { const dest = nearestKind(g, p.pos, "utility"); const old = p.pos; p.pos = dest; if (dest < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
+      // Tile 5 is transports[0] in every division (buildBoard) — the main airport.
+      if (eff.target === "firstTransport") { const old = p.pos; p.pos = 5; if (p.pos < old) p.money += PASS_GO; resolveLanding(g, pid, 0); return; }
       g.turnPhase = endLandingPhase(g);
       return;
     }
@@ -699,6 +723,10 @@ export default function Page() {
   const [tradeGiveCash, setTradeGiveCash] = useState(0);
   const [tradeGetCash, setTradeGetCash] = useState(0);
   const [tradeResult, setTradeResult] = useState<string | null>(null);
+  // Trade modal partner-picking step (Richup: "Select a player to trade with:").
+  const [tradePicking, setTradePicking] = useState(false);
+  // "View trade" modal for an active trade (Trades-panel row/eye).
+  const [viewTrade, setViewTrade] = useState<null | { from: number; to: number; giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number }>(null);
   // Set while the human is editing a counter-offer to a bot's trade offer:
   // the next Send creates a pending tradeOffer back to the bot instead of
   // applying instantly. resumePhase is restored when the trade resolves.
@@ -727,6 +755,9 @@ export default function Page() {
   const [copied, setCopied] = useState(false);
   // Richup-style card banner (Surprise/Treasure) + Game over statistics toggle.
   const [cardBanner, setCardBanner] = useState<{ deck: string; title: string; text: string; key: number } | null>(null);
+  // Blue pill at the top of the board during card-driven token moves
+  // ("Advance to Shanghai", "Go back 3 steps", ~3–4s).
+  const [cardMovePill, setCardMovePill] = useState<{ text: string; key: number } | null>(null);
   const [showAllStats, setShowAllStats] = useState(false);
   // Game-over statistics (additive counters) + net-worth history (one snapshot per turn).
   const [netWorth, setNetWorth] = useState<Record<number, number[]>>({});
@@ -742,8 +773,6 @@ export default function Page() {
   const [auctionOn, setAuctionOn] = useState(false);
   const [doubleRentOn, setDoubleRentOn] = useState(false);
   const [vacationCashOn, setVacationCashOn] = useState(false);
-  // Negative-money End Turn tooltip.
-  const [negTip, setNegTip] = useState(false);
   // Sound: real MP3 files loaded from free CDNs (see SOUND_FILES above),
   // toggled by the 🔊 button
   // (top-left, like Richup), persisted in localStorage
@@ -772,7 +801,6 @@ export default function Page() {
   const [turnLeft, setTurnLeft] = useState(180);
   const turnDeadlineRef = useRef(0);
   const prevTurnRef = useRef(-1);
-  const negTipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Room URL (used by the setup "Invite friends" button and the in-game share box).
   const liveUrl = "https://monopoly-theta-nine.vercel.app";
   const roomUrl = `${liveUrl}/room/${roomCode}`;
@@ -796,7 +824,7 @@ export default function Page() {
   function showToast(text: string) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast({ id: Date.now(), text });
-    toastTimer.current = setTimeout(() => setToast(null), 4000);
+    toastTimer.current = setTimeout(() => setToast(null), 2000);
   }
   /** Play a recorded sound effect (no-op when muted or when audio is unavailable). */
   function playSound(kind: SoundKind) {
@@ -808,7 +836,7 @@ export default function Page() {
         el.preload = "auto";
         soundEls.current[kind] = el;
       }
-      if (kind === "dice") el.loop = false; // the dice sound plays exactly once per roll (user asked: not 3 times)
+      if (kind === "dice") el.loop = true; // looped: the 0.792s clip must span the ~2s roll AND the token hops
       el.currentTime = 0;
       void el.play().catch(() => undefined);
     } catch { /* audio unavailable — stay silent */ }
@@ -950,7 +978,6 @@ export default function Page() {
     for (const p of players) seedWorth[p.id] = [startCash];
     setNetWorth(seedWorth);
     setGameOverHidden(false);
-    setNegTip(false);
     setCardBanner(null);
     setScreen("game");
     setGame({
@@ -1023,20 +1050,15 @@ export default function Page() {
     const g = gameRef.current;
     if (!g || g.winner !== null) return;
     const cur = g.players[g.turn];
-    if (cur.money < 0) {
-      setNegTip(true);
-      if (negTipTimer.current) clearTimeout(negTipTimer.current);
-      negTipTimer.current = setTimeout(() => setNegTip(false), 5000);
-      return;
-    }
-    setNegTip(false);
+    // The End Turn button is disabled while the balance is negative;
+    // the greyed-out button is the whole signal (Richup shows no tooltip).
+    if (cur.money < 0) return;
     endTurn();
   }
 
   function applyRoll(g: GameState, d1: number, d2: number) {
     const p = g.players[g.turn];
     g.dice = [d1, d2];
-    log(g, `${p.name} rolled ${d1} + ${d2} = ${d1 + d2}${d1 === d2 ? " (doubles!)" : ""}.`);
     if (d1 === d2) {
       g.doubles += 1;
       g.doublesCount += 1;
@@ -1099,7 +1121,6 @@ export default function Page() {
         const ng = clone(prev);
         const p = ng.players[ng.turn];
         ng.dice = [d1, d2];
-        log(ng, `${p.name} rolled ${d1} + ${d2} in Jail.`);
         if (d1 === d2) {
           p.inJail = false; p.jailTurns = 0; ng.doubles = 0; ng.doublesCount += 1;
           log(ng, `${p.name} rolled doubles and got out of prison.`);
@@ -1291,6 +1312,12 @@ export default function Page() {
   }
 
   function continueCard() {
+    // Card-driven token moves show the blue pill at the top of the board.
+    const g0 = gameRef.current;
+    const card0 = g0?.pending?.type === "card" ? g0.pending.card : null;
+    if (card0 && (card0.effect.type === "advance" || card0.effect.type === "moveTo" || card0.effect.type === "moveToTile")) {
+      setCardMovePill({ text: card0.text, key: Date.now() });
+    }
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "card") return prev;
       const g = clone(prev);
@@ -1504,11 +1531,8 @@ export default function Page() {
     for (const id of getTiles) g.tiles[id].owner = from;
     g.players[from].money = g.players[from].money - giveCash + getCash;
     g.players[to].money = g.players[to].money - getCash + giveCash;
-    // Name exactly what changed hands, so an executed trade is visible in
-    // the log (a bare "accepted" line hid whether the swap happened).
-    const giveDesc = [...giveTiles.map((id) => g.board[id].name), ...(giveCash > 0 ? [fmt(giveCash)] : [])].join(" + ") || "nothing";
-    const getDesc = [...getTiles.map((id) => g.board[id].name), ...(getCash > 0 ? [fmt(getCash)] : [])].join(" + ") || "nothing";
-    log(g, `${g.players[to].name} accepted a trade from ${g.players[from].name}: ${giveDesc} for ${getDesc}.`);
+    // Richup: "X accepted a trade created by Y" — no terms in the log line.
+    log(g, `${g.players[to].name} accepted a trade created by ${g.players[from].name}`);
   }
 
   /** Build a bot's counter-offer to an offer it just received (offerer's
@@ -1628,6 +1652,30 @@ export default function Page() {
       return g;
     });
     if (toName) setTradeResult(`${toName} declined the trade.`);
+  }
+
+  /** Open the "View trade" modal for the currently active trade (Trades
+      panel row/eye). If the trade is already gone, Richup's toast. */
+  function openTradeView() {
+    const g = gameRef.current;
+    const pend = g?.pending;
+    if (!g || !pend || pend.type !== "tradeOffer") { showToast("This trade no longer exists."); return; }
+    setViewTrade({ from: pend.from, to: pend.to, giveTiles: [...pend.giveTiles], getTiles: [...pend.getTiles], giveCash: pend.giveCash, getCash: pend.getCash });
+  }
+
+  /** Delete one of the human's own sent trades (orange-red button in the
+      View trade modal): clears the pending offer and resumes the turn. */
+  function deleteTrade() {
+    setGame((prev) => {
+      if (!prev || prev.pending?.type !== "tradeOffer" || prev.pending.from !== 0) return prev;
+      const g = clone(prev);
+      const resume = prev.pending.resumePhase ?? "needRoll";
+      g.pending = null;
+      g.turnPhase = resume;
+      g.seq += 1;
+      return g;
+    });
+    setViewTrade(null);
   }
 
   /** A bot's auction move. ROOT CAUSE of the auction soft-lock (verified
@@ -1755,17 +1803,24 @@ export default function Page() {
     }
     if (g.turnPhase === "needRoll") {
       if (!g.botActed) {
-        // Try to build once.
-        const built = (() => {
-          for (const t of g.board) {
-            if (t.kind !== "place" || t.group === undefined) continue;
-            const gg = gameRef.current;
-            if (!gg) return false;
-            if (canBuild(gg, t.id)) { buildHouse(t.id); return true; }
+        // Build up to 3 houses in one turn (Richup: one per property in a
+        // set the bot owns, if affordable). Pick the tiles on a scratch
+        // clone; each buildHouse() re-checks canBuild against the latest
+        // state when its updater runs, so a stale pick is a safe no-op.
+        const picks: number[] = (() => {
+          const sim = clone(g);
+          const out: number[] = [];
+          for (let k = 0; k < 3; k++) {
+            const t = sim.board.find((x) => x.kind === "place" && x.group !== undefined && canBuild(sim, x.id));
+            if (!t) break;
+            sim.players[sim.turn].money -= t.houseCost ?? 0;
+            sim.tiles[t.id].houses += 1;
+            out.push(t.id);
           }
-          return false;
+          return out;
         })();
-        if (built) {
+        if (picks.length > 0) {
+          for (const id of picks) buildHouse(id);
           setGame((prev) => { if (!prev) return prev; const ng = clone(prev); ng.botActed = true; ng.seq += 1; return ng; });
           return;
         }
@@ -1856,7 +1911,7 @@ export default function Page() {
     const to = game.players[pend.to];
     if (!to || !to.isBot || to.bankrupt) return;
     const key = tradeOfferKey(pend);
-    const t = setTimeout(() => botAnswerTradeOffer(to.id, key), 1800 + Math.random() * 1400);
+    const t = setTimeout(() => botAnswerTradeOffer(to.id, key), 3000 + Math.random() * 7000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq, game?.turnPhase]);
@@ -1880,7 +1935,8 @@ export default function Page() {
   // use doRoll/jailRoll); stop it when the dice settle.
   useEffect(() => {
     if (rolling) playSound("dice");
-    else stopSound("dice");
+    // Do NOT stop here: the rattle must keep running through the token
+    // hops after the dice settle — the hopPending effect below stops it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rolling]);
 
@@ -2013,18 +2069,26 @@ export default function Page() {
   // below uses it.)
   const hopPending = !!game && game.players.some((p) => (displayPos[p.id] ?? p.pos) !== p.pos);
 
-  // Surprise/Treasure card banner: Richup shows it on the side of the board and
-  // it stays until the player closes it with the X. Bot-drawn cards auto-dismiss
-  // after ~3s instead (a bot's card lingering over the board blocked the view).
-  // The HUMAN's own card shows only the modal (which waits for Continue) —
-  // showing the banner too doubled the presentation.
+  // Dice rattle runs through the token hops, not just the roll: stop it
+  // only once the dice have settled AND every token finished hopping.
+  useEffect(() => {
+    if (!rolling && !hopPending) stopSound("dice");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rolling, hopPending]);
+
+  // Surprise/Treasure card banner: Richup shows it on the side of the board.
+  // The HUMAN's own card shows the persistent side banner too (Surprise
+  // left-centre, Treasure bottom-right) until closed with the X; bot-drawn
+  // cards auto-dismiss after ~3s instead (a bot's card lingering over the
+  // board blocked the view). §17's "banners persist until X" was wrong for
+  // bot cards — the video comparison proved bot banners auto-dismiss ~3s.
   const cardBannerBotRef = useRef(false);
   useEffect(() => {
     if (!game || game.pending?.type !== "card") return;
     const c = game.pending.card;
     const isBotCard = !!game.players[game.turn]?.isBot;
     cardBannerBotRef.current = isBotCard;
-    if (isBotCard) setCardBanner({ deck: game.pending.deck, title: c.title, text: c.text, key: Date.now() });
+    setCardBanner({ deck: game.pending.deck, title: c.title, text: c.text, key: Date.now() });
     playSound("card");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.pending]);
@@ -2033,6 +2097,26 @@ export default function Page() {
     const t = setTimeout(() => setCardBanner(null), 3000);
     return () => clearTimeout(t);
   }, [cardBanner]);
+
+  // Human card: no blocking centred modal anymore (every card effect is
+  // automatic — no card ever asks the player to choose), so once the token
+  // hop finishes the card applies itself and the side banner is the only
+  // presentation. Bots resolve cards in botStep.
+  useEffect(() => {
+    if (!game || game.pending?.type !== "card" || hopPending) return;
+    const cur = game.players[game.turn];
+    if (!cur || cur.isBot) return;
+    const t = setTimeout(() => continueCard(), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.pending, hopPending]);
+
+  // Card-advance pill clears after ~3.5s.
+  useEffect(() => {
+    if (!cardMovePill) return;
+    const t = setTimeout(() => setCardMovePill(null), 3500);
+    return () => clearTimeout(t);
+  }, [cardMovePill]);
 
   // Track WHICH Payment due is showing, so a dismissal is only reset
   // when a GENUINELY NEW debt arrives — selling/mortgaging (which
@@ -2057,16 +2141,15 @@ export default function Page() {
     return () => window.removeEventListener("keydown", onKey);
   }, [bankruptConfirm, game, hopPending, payDismissed, selectedTile]);
 
-  // Tokens (guti): hop tile-by-tile (~220ms per tile) toward each player's
+  // Tokens (guti): hop tile-by-tile (~110ms per tile) toward each player's
   // real position, one small bounce per tile — never teleport. Long jumps
-  // (card moves) take the short way around the board and hop faster
-  // (~110ms/tile); backward moves ("Go back 3 steps") hop backwards.
+  // (card moves) take the short way around the board; backward moves
+  // ("Go back 3 steps") hop backwards.
   // Token stepper: hops the token tile by tile toward its destination.
   // Slow-fast-slow: each hop's delay follows a cosine ease-in-out over the
   // whole journey — the first and last hops are slow, the middle hops are
   // fast — while every individual hop keeps its small bounce. The average
-  // stays ~220ms/tile (110ms on long jumps), so the total travel time is
-  // unchanged; only the pacing eases in and out.
+  // stays ~110ms/tile; only the pacing eases in and out.
   useEffect(() => {
     if (!game) return;
     const targets = game.players.map((p) => ({ id: p.id, pos: p.pos }));
@@ -2076,7 +2159,7 @@ export default function Page() {
       return Math.min(fwd, 40 - fwd);
     }));
     if (maxDist === 0) return;
-    const base = maxDist > 12 ? 110 : 220;
+    const base = 110;
     let step = 0;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2246,11 +2329,11 @@ export default function Page() {
     const cy = ((pos.row - 0.5) / 11) * 100;
     const leftPct = Math.min(Math.max(cx - 14, 2), 36);
     const topPct = Math.min(Math.max(cy - 20, 2), 22);
-    // Fixed 220px wide (readable at a glance) with a 62% cap for narrow
+    // Fixed 200px wide (readable at a glance) with a 62% cap for narrow
     // screens — the old `min(140px, 62%)` was measured rendering at
     // ~90–100px, so the width is now a plain number instead of a min()
     // with a percentage.
-    const base: React.CSSProperties = { width: 220, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
+    const base: React.CSSProperties = { width: 200, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
     if (pos.row === 1) return { ...base, top: "13%", left: `${leftPct}%` };
     if (pos.row === 11) return { ...base, bottom: "13%", left: `${leftPct}%` };
     if (pos.col === 1) return { ...base, left: "13%", top: `${topPct}%` };
@@ -2281,11 +2364,11 @@ export default function Page() {
               const tokens = game.players.filter((p) => (displayPos[p.id] ?? p.pos) === tile.id && !p.bankrupt);
               const isGlow = glowTiles.has(tile.id);
               const side = tileSide(tile.id);
-              // Richup: the owner label is a SHORT rounded pill in the
-              // owner's player colour — 1/3 of the tile's length along the
-              // edge, centred, all four corners rounded (not a full-edge
-              // bar). Unowned tiles show no label. The set colour survives
-              // as a thin line under the tile name so groups stay identifiable.
+              // Richup: the owner label is a FULL outer-edge strip in the
+              // owner's player colour (Rebuild 14: the videos prove the
+              // full-edge strip — this reverses the Rebuild 9 1/3-pill
+              // design). Houses sit on the strip. Unowned tiles show no
+              // label and no group-colour line.
               // Vacation gets NO label (Rebuild 11): the old green label
               // rendered for the unowned Vacation tile and sat directly
               // behind the "Vacation" text as a green blob — that was the
@@ -2294,10 +2377,10 @@ export default function Page() {
               // from the palm itself and the green pot-amount text.
               const barColor = owner ? owner.color : null;
               const barStyle: React.CSSProperties =
-                side === "top" ? { top: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } :
-                side === "bottom" ? { bottom: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } :
-                side === "left" ? { left: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
-                side === "right" ? { right: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
+                side === "top" ? { top: 0, left: 0, right: 0, height: "25%" } :
+                side === "bottom" ? { bottom: 0, left: 0, right: 0, height: "25%" } :
+                side === "left" ? { left: 0, top: 0, bottom: 0, width: "25%" } :
+                side === "right" ? { right: 0, top: 0, bottom: 0, width: "25%" } :
                 {};
               // Token sizing + placement (Rebuild 11): the Rebuild 10
               // corner anchoring put the FIRST tokens on the INNER corners
@@ -2470,16 +2553,15 @@ export default function Page() {
               // Income Tax shows its rate as "%10" under the tile icon
               // (Richup's Earnings Tax layout), so it gets no outer-edge
               // pill; Luxury Tax keeps its "75$" pill.
-              const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? null : fmt(75)) : null;
-              // The price pill sits on the INNER edge, CENTRED along it
-              // (middle-bottom for the top row, top-middle for the bottom
-              // row) — the OWNER pill owns the outer edge, and the two
-              // must not overlap: the old outer-edge price pill painted
-              // over the owner pill (zIndex 3 over 1) and hid it.
-              // (The vertical pill is positioned separately below.)
+              const pillValue = tile.price !== undefined ? fmtPill(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? null : fmtPill(75)) : null;
+              // The price pill sits on the OUTER edge, CENTRED along it
+              // (top edge for the top row, bottom edge for the bottom
+              // row) — it paints over the owner strip (zIndex 3 over 1),
+              // as in Richup. (The vertical pill is positioned separately
+              // below.)
               const pillStyle: React.CSSProperties =
-                side === "top" ? { bottom: "0.46cqw", left: "50%", transform: "translateX(-50%)" } :
-                { top: "0.46cqw", left: "50%", transform: "translateX(-50%)" };
+                side === "top" ? { top: "0.46cqw", left: "50%", transform: "translateX(-50%)" } :
+                { bottom: "0.46cqw", left: "50%", transform: "translateX(-50%)" };
               // The name must clear the 25% outer bar (~2.2cqw) on the outer edge
               // and keep clear of the inner edge (~2.0cqw). The old 5.85cqw
               // padding squeezed the name area to nothing on a 54px tile.
@@ -2498,17 +2580,17 @@ export default function Page() {
                 >
                   {barColor && (
                     <div style={{ position: "absolute", background: barColor, zIndex: 1, display: "flex", alignItems: "center", justifyContent: isVertical ? "flex-end" : "center", overflow: "hidden", ...(isVertical ? { flexDirection: "column" as const, paddingBottom: "0.5cqw" } : {}), ...barStyle }}>
-                      {/* Houses sit at the BOTTOM of the owner pill on vertical
+                      {/* Houses sit at the BOTTOM of the owner strip on vertical
                           tiles — the vertical price pill occupies the top of
                           the outer edge, so centred houses would collide
-                          with it. Glyphs are shrunk to fit the 1/3 pill. */}
+                          with it. */}
                       {st.houses > 0 && (
                         <span key={st.houses} className="house-pop" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 2, ...(isVertical ? { flexDirection: "column" as const, gap: 0 } : {}) }}>
                           {st.houses === 5 ? <HotelGlyph size="1.35cqw" /> : (
                             <>
                               <HouseGlyph size="1.2cqw" />
                               {st.houses >= 2 && (
-                                <span style={{ background: owner ? owner.color : (group ? group.color : "#7c5cff"), color: "#fff", fontSize: "1.1cqw", fontWeight: 800, borderRadius: 999, padding: "0 0.35cqw", lineHeight: 1.5, whiteSpace: "nowrap" }}>x{st.houses}</span>
+                                <span style={{ background: owner ? owner.color : (group ? group.color : "#7c5cff"), color: "#fff", fontSize: "1.1cqw", fontWeight: 800, borderRadius: 999, padding: "0 0.35cqw", lineHeight: 1.5, whiteSpace: "nowrap" }}>× {st.houses}</span>
                               )}
                             </>
                           )}
@@ -2533,7 +2615,7 @@ export default function Page() {
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2 }}>
                       <TileIcon size="5.5cqw"><PalmGlyph size="5.5cqw" /></TileIcon>
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#fff" }}>Vacation</div>
-                      {game.vacationCashOn && <div style={{ fontSize: "1.32cqw", fontWeight: 700, color: "#4ade80" }}>{fmt(game.vacationPot)} on hold</div>}
+                      {game.vacationCashOn && <div style={{ fontSize: "1.32cqw", fontWeight: 700, color: "#4ade80" }}>{game.vacationPot} on hold</div>}
                     </div>
                   )}
                   {tile.kind === "gotojail" && (
@@ -2589,9 +2671,6 @@ export default function Page() {
                           }}
                         >{shortName}</div>
                       )}
-                      {!isVertical && tile.kind === "place" && group && !owner && (
-                        <div style={{ width: "60%", height: 3, borderRadius: 2, background: group.color, marginTop: 2, flexShrink: 0 }} />
-                      )}
                     </div>
                   )}
                   {/* Vertical tiles: the name as a ROTATED horizontal label.
@@ -2627,12 +2706,6 @@ export default function Page() {
                       {tile.kind === "treasure" && <TileIcon glow="rgba(245, 166, 35, 0.4)" size="3.2cqw"><ChestGlyph size="3.2cqw" /></TileIcon>}
                       {tile.kind === "surprise" && <TileIcon glow="rgba(255, 95, 162, 0.4)" size="3.2cqw"><span style={{ background: "linear-gradient(180deg, #ffb3d1 0%, #ff5fa2 55%, #e83e8c 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", fontWeight: 900, fontSize: "3.2cqw", lineHeight: 1 }}>?</span></TileIcon>}
                     </div>
-                  )}
-                  {/* Vertical tiles: the set-colour line as a thin vertical
-                      strip on the inner edge (a horizontal line under the
-                      name would cross the rotated label). */}
-                  {isVertical && tile.kind === "place" && group && !owner && (
-                    <div style={{ position: "absolute", zIndex: 2, width: 3, top: "12%", bottom: "45%", background: group.color, borderRadius: 2, ...(side === "left" ? { right: "0.7cqw" } : { left: "0.7cqw" }) }} />
                   )}
                   {pillValue !== null && side !== "corner" && !isVertical && (
                     <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.62cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 0.7cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
@@ -2828,10 +2901,10 @@ export default function Page() {
           .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; min-height: 0; overflow-y: auto; }
           .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; min-height: 0; overflow-y: auto; }
           .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; min-height: 0; overflow-y: auto; }
-          .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
+          .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
           .board-centre > div { flex-shrink: 0; }
           .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
-          .tile { background: #2b2b57; color: #fff; border-radius: 0; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
+          .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
           @media (max-width: 1100px) {
             .rich-layout { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; }
             .rich-centre { order: 1; width: 100%; }
@@ -2887,6 +2960,7 @@ export default function Page() {
                   })
                 )}
               </div>
+{joined && (
               <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
                 <input
                   value={chatInput}
@@ -2897,6 +2971,7 @@ export default function Page() {
                 />
                 <button onClick={sendChat} style={{ width: 40, borderRadius: 8, border: "none", background: "#2a2a55", color: "#fff", fontSize: 15 }}>➤</button>
               </div>
+              )}
               <div style={{ color: "#6f78a8", fontSize: 11, textAlign: "center", marginTop: 10 }}>Only game players can send chat messages</div>
             </div>
             <button onClick={() => setScreen("landing")} style={{ padding: "9px 14px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#23234d", color: "#9a9ab8", fontWeight: 700, fontSize: 12 }}>← Back to home</button>
@@ -2913,7 +2988,7 @@ export default function Page() {
                       <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
                         {APPEARANCE_COLORS.map((c, i) => (
                           <button key={c} onClick={() => setAppearance(i)} aria-label={`Appearance ${i + 1}`} style={{ width: 52, height: 52, borderRadius: "50%", border: "none", background: "transparent", padding: 0, outline: appearance === i ? "3px solid #7c5cff" : "3px solid transparent", outlineOffset: 2 }}>
-                            <FaceToken color={c} size={52} name={`Appearance ${i + 1}`} />
+                            <FaceToken color={c} size={52} name={`Appearance ${i + 1}`} flat={appearance !== i} />
                           </button>
                         ))}
                       </div>
@@ -2949,7 +3024,7 @@ export default function Page() {
                       <div style={{ fontSize: 13, color: "#9a9ab8" }}>Joined room {roomCode}</div>
                       <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
                         {lobbyLog.slice(0, 9).map((l, i) => (
-                          <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
+                          <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#fff" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
                             {l}
                           </div>
                         ))}
@@ -3127,7 +3202,6 @@ export default function Page() {
   const selState = selectedTile !== null ? game.tiles[selectedTile] : null;
   const myProps = game.board.filter((t) => game.tiles[t.id].owner === 0);
   const durationSec = game.winner !== null ? Math.max(0, Math.floor((Date.now() - game.startedAt) / 1000)) : 0;
-  const voteTarget = game.players.find((p) => p.isBot && !p.bankrupt && p.id === game.turn) ?? game.players.find((p) => p.isBot && !p.bankrupt) ?? null;
   function copyLink() {
     if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(roomUrl).catch(() => undefined);
     setCopied(true);
@@ -3161,12 +3235,12 @@ export default function Page() {
         .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; }
         .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
         .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; }
-        .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
+        .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 4px; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
         /* Centre stack: dice, buttons and the "is playing" line never shrink;
            the log takes the leftover height and is always fully visible. */
         .board-centre > div { flex-shrink: 0; }
         .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
-        .tile { background: #2b2b57; color: #fff; border-radius: 0; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
+        .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
         @media (max-width: 1100px) {
           .rich-layout { grid-template-columns: 1fr; }
           .rich-centre { order: 1; width: 100%; }
@@ -3233,7 +3307,7 @@ export default function Page() {
               />
               <button onClick={sendChat} style={{ width: 40, borderRadius: 8, border: "none", background: "#2a2a55", color: "#fff", fontSize: 15 }}>➤</button>
             </div>
-            <div style={{ color: "#6f78a8", fontSize: 11, textAlign: "center", marginTop: 10 }}>Only game players can send chat messages</div>
+
           </div>
           <button onClick={() => { setGame(null); setSelectedTile(null); setDisplayPos({}); setScreen("lobby"); }} style={{ padding: "9px 14px", borderRadius: 8, border: "1px solid #2c2c5e", background: "#23234d", color: "#9a9ab8", fontWeight: 700, fontSize: 12 }}>New Game / Change Division</button>
         </div>
@@ -3275,19 +3349,27 @@ export default function Page() {
                 </button>
               )}
               {/* Buy under the dice (Richup): after landing on an unowned property the
-                  human buys from here — purple "Buy for X$", plus a grey "Auction"
-                  button when auctions are on (End Turn stays hidden until the
-                  Buy/Auction decision is made). On doubles the blue "Roll again"
-                  button appears after the decision, not beside Buy. */}
+                  human buys from here — Auction OFF shows "End turn" + "Buy for $X"
+                  together (End turn = decline, the property stays unowned, no
+                  auction); Auction ON shows Buy + a grey "Auction" button, and End
+                  Turn only appears after the Buy/Auction decision. On doubles the
+                  blue "Roll again" button appears after the decision, not beside Buy. */}
               {game.winner === null && humanTurn && pending?.type === "buy" && (
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6, width: "100%", maxWidth: 380, flexShrink: 0 }}>
-                  <button onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>
-                    🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
-                  </button>
                   {game.auctionOn ? (
-                    <button onClick={() => startAuction(pending.tile)} title="Send this property to auction" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>🔨 Auction</button>
+                    <>
+                      <button onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>
+                        🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
+                      </button>
+                      <button onClick={() => startAuction(pending.tile)} title="Send this property to auction" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#55556e", color: "#fff" }}>🔨 Auction</button>
+                    </>
                   ) : (
-                    <button onClick={declineBuy} title="The property stays unowned" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>Decline</button>
+                    <>
+                      <button onClick={declineBuy} title="The property stays unowned" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#55556e", color: "#fff" }}>End turn</button>
+                      <button onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>
+                        🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
+                      </button>
+                    </>
                   )}
                 </div>
               )}
@@ -3298,27 +3380,30 @@ export default function Page() {
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "done" && (
                 <div style={{ position: "relative", marginTop: 6 }}>
-                  {(negTip || current.money < 0) && (
-                    <div style={{ position: "absolute", bottom: "calc(100% + 12px)", left: "50%", transform: "translateX(-50%)", width: 280, maxWidth: "80vw", background: "#fff", color: "#111827", fontSize: 13, lineHeight: 1.5, padding: "10px 12px", borderRadius: 10, boxShadow: "0 8px 24px rgba(0,0,0,0.5)", zIndex: 5, textAlign: "left" }}>
-                      You can&apos;t end your turn with a negative amount of money. Sell properties or trade with other players.
-                      <span style={{ position: "absolute", bottom: -6, left: "50%", marginLeft: -6, width: 12, height: 12, background: "#fff", transform: "rotate(45deg)" }} />
-                    </div>
-                  )}
                   {/* Richup: End Turn is disabled (greyed out) while the balance is negative. */}
-                  <button onClick={() => { playSound("click"); tryEndTurn(); }} disabled={current.money < 0} title={current.money < 0 ? "You can't end your turn with a negative amount of money. Sell properties or trade with other players." : undefined} style={{ minWidth: 150, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>✓ End Turn</button>
+                  <button onClick={() => { playSound("click"); tryEndTurn(); }} disabled={current.money < 0} title={current.money < 0 ? "You can't end your turn with a negative amount of money. Sell properties or trade with other players." : undefined} style={{ minWidth: 150, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>✓ End turn</button>
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "jailAction" && current.inJail && (
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6, width: "100%", maxWidth: 380, flexShrink: 0 }}>
                   <button onClick={jailRoll} disabled={rolling} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 800, fontSize: 15 }}><MiniDie /> Roll the dice</button>
-                  <button onClick={payJailFine} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 800, fontSize: 15 }}>💰 get free for 50$</button>
+                  <button onClick={payJailFine} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 800, fontSize: 15 }}>🔓 get free for {fmt(JAIL_FINE)}</button>
                   {current.jailCards > 0 && <button onClick={useJailCard} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "12px 10px", borderRadius: 8, border: "none", background: "#2dd4bf", color: "#0a0a18", fontWeight: 700, fontSize: 13 }}>Use Jail Card ({current.jailCards})</button>}
                 </div>
               )}
               {game.winner === null && current && (
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, color: "#fff", marginTop: 2 }}>
-                  <FaceToken color={current.color} size={20} name={current.name} />
-                  <span>🔥 <b>{current.name}</b> is playing…</span>
+                  {pending?.type === "tradeOffer" && game.players[pending.to]?.isBot ? (
+                    <>
+                      <FaceToken color={game.players[pending.to].color} size={20} name={game.players[pending.to].name} />
+                      <span><b>{game.players[pending.to].name}</b> is looking at a trade...</span>
+                    </>
+                  ) : (
+                    <>
+                      <FaceToken color={current.color} size={20} name={current.name} />
+                      <span><b>{current.name}</b> is playing...</span>
+                    </>
+                  )}
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && pending?.type === "card" && (
@@ -3326,16 +3411,16 @@ export default function Page() {
               )}
               {/* Narrowed to 300px so the 180px card banners at the board's
                   edges end before the log starts and never cover it. The log
-                  scrolls internally (newest on top in gold) so older lines
+                  scrolls internally (newest on top in white) so older lines
                   stay reachable without pushing the dice/buttons or scrolling
                   the page. */}
-              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 300, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden" }}>
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 300, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", position: "relative", zIndex: 26 }}>
                 {game.log.slice(0, 30).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
                   // Long lines wrap onto a second line instead of being cut
                   // with "…" — the newest line must be fully readable.
                   return (
-                    <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 11.5, lineHeight: 1.5, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.8, 0.7, 0.65, 0.6][Math.min(i, 4)], whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
+                    <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 11.5, lineHeight: 1.5, color: i === 0 ? "#fff" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.8, 0.7, 0.65, 0.6][Math.min(i, 4)], whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
                       <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: dotPlayer ? dotPlayer.color : "#6f78a8", marginRight: 6, verticalAlign: "middle" }} />
                       {coloredLog(l)}
                     </div>
@@ -3357,7 +3442,7 @@ export default function Page() {
                     {/* Price lives in the bottom row for places (Richup layout);
                         for other tiles it stays here, since they have no bottom row. */}
                     {selTile.price !== undefined && selTile.kind !== "place" && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
-                    <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
+                    {selState.owner !== null && (<div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{game.players[selState.owner].name}</b></div>)}
                     {selTile.kind === "place" && game.boardMap === "all" && ALL_CITY_DIVISION[selTile.name] && (
                       <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Division</span><b>{ALL_CITY_DIVISION[selTile.name]}</b></div>
                     )}
@@ -3405,28 +3490,33 @@ export default function Page() {
                       </div>
                     )}
                     {selTile.kind === "utility" && (
-                      <div style={{ marginTop: 10 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
-                        <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 6px" }}><span>1 company</span><b>4$ × dice</b></div>
-                        <div style={{ display: "flex", justifyContent: "space-between", padding: "3px 6px" }}><span>2 companies</span><b>10$ × dice</b></div>
+                      <div style={{ marginTop: 10, lineHeight: 1.6 }}>
+                        If one company is owned, get $4 × 🎲. If two companies are owned, get $10 × 🎲.
                       </div>
                     )}
                     {selState.owner === 0 && humanTurn && (
-                      <div style={{ marginTop: 14 }}>
+                      <div style={{ marginTop: 14, display: "flex", gap: 8, justifyContent: "center" }}>
                         {selTile.kind === "place" && (
-                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} title={selState.houses > 0 ? `Downgrade to rent for ${fmt(selTile.rentLevels![selState.houses - 1])}` : "No buildings to downgrade"} style={{ ...btnPurple, flex: 1, padding: "10px 6px", fontSize: 13 }}>− Downgrade</button>
-                            <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} style={{ ...btnPurple, flex: 1, padding: "10px 6px", fontSize: 13 }}>+ Build ({fmt(selTile.houseCost ?? 0)})</button>
-                          </div>
+                          <>
+                            <button onClick={() => sellHouse(selTile.id)} disabled={selState.houses === 0} title={selState.houses > 0 ? `Downgrade to rent for ${fmt(selTile.rentLevels![selState.houses - 1])}` : "No buildings to downgrade"} style={deedIconBtn}>↓</button>
+                            <button onClick={() => buildHouse(selTile.id)} disabled={!canBuild(game, selTile.id)} title={canBuild(game, selTile.id) ? `Upgrade to rent for ${fmt(selTile.rentLevels![selState.houses + 1])}` : `Build a house for ${fmt(selTile.houseCost ?? 0)}`} style={deedIconBtn}>↑</button>
+                          </>
                         )}
-                        <button onClick={() => toggleMortgage(selTile.id)} disabled={!game.mortgageOn || (selState.houses > 0 && !selState.mortgaged)} title={game.mortgageOn ? undefined : "Mortgage is off in this room's settings"} style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11, fontSize: 13 }}>{selState.mortgaged ? `Unmortgage (${fmt(Math.ceil((selTile.price ?? 0) * 0.55))})` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`}</button>
-                        <button onClick={() => sellProperty(selTile.id)} disabled={selState.houses > 0 || selState.mortgaged} title="Sell the property back to the bank for 50% of its price" style={{ ...btnPurple, width: "100%", marginTop: 8, padding: 11, fontSize: 13 }}>🗑 Sell property ({fmt(Math.floor((selTile.price ?? 0) / 2))})</button>
+                        {game.mortgageOn && (
+                          <button onClick={() => toggleMortgage(selTile.id)} disabled={selState.houses > 0 && !selState.mortgaged} title={selState.mortgaged ? `Unmortgage for ${fmt(Math.ceil((selTile.price ?? 0) * 0.55))}` : `Mortgage for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`} style={deedIconBtn}>🏦</button>
+                        )}
+                        <button onClick={() => sellProperty(selTile.id)} disabled={selState.houses > 0 || selState.mortgaged} title={`Sell for ${fmt(Math.floor((selTile.price ?? 0) / 2))}`} style={deedIconBtn}>🗑</button>
                       </div>
                     )}
                   </div>
                 </div>
               </>
             )}
+          {/* Card-advance pill — small blue pill at the top of the board with
+              the card text during card-driven token moves (~3–4s). */}
+          {cardMovePill && (
+            <div key={cardMovePill.key} style={{ position: "absolute", top: 6, left: "50%", transform: "translateX(-50%)", zIndex: 35, background: "#2f7bff", color: "#fff", fontSize: 13, fontWeight: 700, borderRadius: 999, padding: "6px 14px", boxShadow: "0 4px 16px rgba(0,0,0,0.5)", whiteSpace: "nowrap", maxWidth: "94%", overflow: "hidden", textOverflow: "ellipsis" }}>{cardMovePill.text}</div>
+          )}
           {/* Card banner — Richup: Surprise = blue-purple gradient on the LEFT of the board,
               Treasure = orange-yellow gradient at the BOTTOM-RIGHT; both stay until closed. */}
           {cardBanner && (
@@ -3452,9 +3542,7 @@ export default function Page() {
               }}
             >
               <button onClick={() => setCardBanner(null)} aria-label="Close card" style={{ position: "absolute", top: 6, right: 8, background: "none", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, padding: 0 }}>✕</button>
-              <div style={{ fontSize: 11, letterSpacing: 3, fontWeight: 800, opacity: 0.9 }}>{cardBanner.deck === "treasure" ? "TREASURE CARD" : "SURPRISE CARD"}</div>
-              <div style={{ fontSize: 16, fontWeight: 800, marginTop: 2 }}>{cardBanner.title}</div>
-              <div style={{ fontSize: 13, lineHeight: 1.5, color: "#e6e9ff", marginTop: 2 }}>{cardBanner.text}</div>
+              <div style={{ fontSize: 14, lineHeight: 1.5, fontWeight: 700 }}>{cardBanner.text}</div>
             </div>
           )}
           </div>
@@ -3465,8 +3553,8 @@ export default function Page() {
         <div className="rich-right">
           {hintTrade && (
             <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
-              <div style={{ fontSize: 13, lineHeight: 1.5, color: "#c6cfe6" }}>Make trades with other players to exchange properties, money and bonus cards. Use the &apos;Create&apos; button to create a new trade.</div>
-              <button onClick={() => dismissHint("trade")} style={{ ...btnPurple, marginTop: 10, padding: "8px 16px", fontSize: 13 }}>Got it</button>
+              <div style={{ fontSize: 13, lineHeight: 1.5, color: "#c6cfe6" }}>Make trades with other players to exchange properties, money and bonus cards. use the &apos;Create&apos; button to create a new trade.</div>
+              <button onClick={() => dismissHint("trade")} style={{ ...btnPurple, marginTop: 10, padding: "8px 16px", fontSize: 13 }}>✓ Got it</button>
             </div>
           )}
           {hintProperty && (
@@ -3491,7 +3579,7 @@ export default function Page() {
                   <div style={{ position: "relative", textAlign: "right" }}>
                     <span style={{ fontWeight: 800, fontSize: 15, color: p.bankrupt ? "#6f78a8" : p.money < 0 ? "#EF4444" : "#fff" }}>{p.bankrupt ? "" : fmt(p.money)}</span>
                     {d && (
-                      <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, bottom: "calc(100% + 2px)", fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#EF4444", whiteSpace: "nowrap" }}>
+                      <span key={d.key} className="delta-float" style={{ position: "absolute", right: 0, top: "calc(100% + 2px)", fontSize: 11, fontWeight: 800, color: d.amount >= 0 ? "#4ade80" : "#EF4444", whiteSpace: "nowrap" }}>
                         {d.amount >= 0 ? `+${d.amount}` : `${d.amount}`}
                       </span>
                     )}
@@ -3499,65 +3587,62 @@ export default function Page() {
                 </div>
               );
             })}
-            <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-              <button onClick={() => showToast("Votekick is only for online games.")} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "10px 8px", borderRadius: 8, border: "none", background: "#2a2a55", color: "#eef1f8", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>👤 Votekick {voteTarget ? voteTarget.name : ""}</button>
-              <button
-                onClick={() => { if (!game.players[0].bankrupt) setBankruptConfirm(pending?.type === "pay" ? "pay" : "voluntary"); }}
-                disabled={game.players[0].bankrupt}
-                style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "10px 8px", borderRadius: 8, border: "none", background: "#e05252", color: "#fff", fontWeight: 700, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}
-              >🚩 Bankrupt</button>
-            </div>
           </div>
 
           <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
-            <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa" }}>Trades</span>
-              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setNegotiating(null); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 700, fontSize: 13 }}>＋ Create</button>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button onClick={() => { if (!game.players[0].bankrupt) setBankruptConfirm(pending?.type === "pay" ? "pay" : "voluntary"); }} disabled={game.players[0].bankrupt} style={{ padding: "7px 12px", borderRadius: 999, border: "none", background: "#e05252", color: "#fff", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>🚩 Bankrupt</button>
+                <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setNegotiating(null); setTradeOpen(true); setTradePicking(true); setTradeResult(null); }} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 700, fontSize: 13, display: game.players[0].bankrupt ? "none" : undefined }}>＋ Create</button>
+              </div>
             </div>
             {pending?.type === "tradeOffer" ? (
-              <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 2px", borderBottom: "1px solid #2a2a50", marginTop: 6 }}>
+              <div onClick={openTradeView} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 2px", borderBottom: "1px solid #2a2a50", marginTop: 6, cursor: "pointer" }}>
                 <FaceToken color={game.players[pending.from].color} size={22} name={game.players[pending.from].name} />
                 <span style={{ fontSize: 13, color: "#fff", fontWeight: 600 }}>{game.players[pending.from].name}</span>
                 <span style={{ color: "#9a9ab8" }}>↔</span>
                 <FaceToken color={game.players[pending.to].color} size={22} name={game.players[pending.to].name} />
                 <span style={{ fontSize: 13, color: "#fff", fontWeight: 600 }}>{game.players[pending.to].name}</span>
-                <span style={{ marginLeft: "auto", color: "#9a9ab8", cursor: "pointer" }} onClick={() => showToast("Open the trade popup to view this offer.")}>👁</span>
+                <span style={{ marginLeft: "auto", color: "#9a9ab8" }}>👁</span>
               </div>
             ) : (
-              <div style={{ fontSize: 12, color: "#6f78a8", marginTop: 8 }}>Make trades with other players to exchange properties, money and bonus cards. Use the Create button to make a new trade.</div>
+              <div style={{ fontSize: 12, color: "#6f78a8", marginTop: 8 }}>Make trades with other players to exchange properties, money and bonus cards. use the &apos;Create&apos; button to create a new trade.</div>
             )}
             {tradeResult && <div style={{ fontSize: 12, color: "#a8ff3e", marginTop: 8 }}>{tradeResult}</div>}
           </div>
 
+          {!game.players[0].bankrupt && (
           <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
-            <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginBottom: 6, textAlign: "center" }}>Properties I own ({myProps.length})</div>
+            <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginBottom: 6, textAlign: "center" }}>My properties ({myProps.length})</div>
             {myProps.length === 0 ? (
               <div style={{ fontSize: 12, color: "#6f78a8", textAlign: "center" }}>You don&apos;t own any properties yet.</div>
             ) : (
               <div style={{ maxHeight: "28vh", overflowY: "auto", overflowX: "hidden" }}>
               {myProps.map((t) => {
-                const s = game.tiles[t.id];
                 return (
-                  <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13, padding: "6px 2px", cursor: "pointer", color: "#fff", borderBottom: "1px solid #2a2a50" }}>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                      <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}{s.mortgaged ? <span style={{ color: "#EF4444", fontSize: 11 }}> (mortgaged)</span> : ""}</span>
-                    </span>
-                    <span style={{ color: "#fff", whiteSpace: "nowrap", display: "flex", alignItems: "center", gap: 3 }}>
-                      {s.houses === 5 ? (<><HotelGlyph size={13} /><span style={{ fontSize: 11, fontWeight: 800 }}>HOTEL</span></>) : s.houses > 0 ? (<><HouseGlyph size={13} /><span style={{ fontWeight: 800 }}>×{s.houses}</span></>) : null}
-                    </span>
+                  <div key={t.id} onClick={() => setSelectedTile(t.id)} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, padding: "6px 2px", cursor: "pointer", color: "#fff", borderBottom: "1px solid #2a2a50" }}>
+                    {t.kind === "place" && t.group !== undefined ? (
+                      <span style={{ width: 10, height: 10, borderRadius: "50%", background: GROUPS[t.group].color, flexShrink: 0 }} />
+                    ) : t.kind === "transport" ? (
+                      <span style={{ fontSize: 13, flexShrink: 0 }}>✈️</span>
+                    ) : (
+                      <span style={{ fontSize: 13, flexShrink: 0 }}>⚡</span>
+                    )}
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
                   </div>
                 );
               })}
               </div>
             )}
           </div>
+          )}
         </div>
       </div>
       {/* Toast */}
       {toast && (
         <div key={toast.id} className="toast-in" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 80, background: "#3a3a5e", color: "#fff", fontSize: 13, padding: "10px 12px", borderRadius: 9, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 4px 18px rgba(0,0,0,0.5)", maxWidth: 320 }}>
           <span>{toast.text}</span>
-          <button onClick={() => setToast(null)} style={{ background: "none", border: "none", color: "#9a9ab8", fontSize: 14, fontWeight: 700, padding: 0 }}>✕</button>
         </div>
       )}
       {/* Buy/Card/Pay/Auction use centred modals; the deed card is the floating pop-up next to the clicked tile inside the board wrapper above. */}
@@ -3576,17 +3661,10 @@ export default function Page() {
         </Modal>
       )}
 
-      {/* Card modal — waits for the token hop to finish (hopPending), so
-          the card never pops up mid-journey and cuts the hop short. */}
-      {pending?.type === "card" && !hopPending && (
-        <Modal title={pending.deck === "treasure" ? "Treasure Card" : "Surprise Card"}>
-          <div style={{ background: "#23234d", color: "#fff", borderRadius: 10, padding: 18, textAlign: "center", border: `3px solid ${pending.deck === "treasure" ? "#f5b942" : "#ff5fa2"}` }}>
-            <div style={{ fontSize: 18, fontWeight: 800 }}>{pending.card.title}</div>
-            <p style={{ fontSize: 14, lineHeight: 1.6, color: "#c6cfe6" }}>{pending.card.text}</p>
-          </div>
-          <button onClick={continueCard} style={{ ...btnPurple, width: "100%", marginTop: 12 }}>Continue</button>
-        </Modal>
-      )}
+      {/* No centred card modal anymore (Rebuild 14): every card effect is
+          automatic — no card ever asks the player to choose — so the human's
+          card applies itself once the token hop finishes and the persistent
+          side banner is the only presentation. */}
 
       {/* Pay modal — NON-BLOCKING (no full-screen backdrop trap): the
           backdrop lets clicks through, so the board and the property
@@ -3664,7 +3742,7 @@ export default function Page() {
       {/* Trade offer from a bot — "View trade" style. Hidden while the
           counter-offer editor is open (Negotiate), so the two modals never
           overlap; closing the editor without sending brings it back. */}
-      {pending?.type === "tradeOffer" && pending.to === 0 && !tradeOpen && (() => {
+      {pending?.type === "tradeOffer" && pending.to === 0 && !tradeOpen && !viewTrade && (() => {
         const stale = pending.giveTiles.some((id) => game.tiles[id].owner !== pending.from) ||
           pending.getTiles.some((id) => game.tiles[id].owner !== pending.to);
         const staleOwner = pending.giveTiles.some((id) => game.tiles[id].owner !== pending.from)
@@ -3677,12 +3755,12 @@ export default function Page() {
             leftColor={game.players[pending.from].color}
             leftCash={pending.giveCash}
             leftMax={game.players[pending.from].money}
-            leftTiles={pending.giveTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses }))}
+            leftTiles={pending.giveTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
             rightName={game.players[pending.to].name}
             rightColor={game.players[pending.to].color}
             rightCash={pending.getCash}
             rightMax={game.players[pending.to].money}
-            rightTiles={pending.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses }))}
+            rightTiles={pending.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
           />
           {stale && (
             <p style={{ fontSize: 13, color: "#EF4444", fontWeight: 700, textAlign: "center", marginTop: 12 }}>
@@ -3702,6 +3780,7 @@ export default function Page() {
                 setTradeGetCash(pending.giveCash);
                 setNegotiating({ from: pending.from, negotiations: (pending.negotiations ?? 0) + 1, resumePhase: pending.resumePhase ?? "needRoll" });
                 setTradeResult(null);
+                setTradePicking(false);
                 setTradeOpen(true);
               }}
               disabled={stale}
@@ -3714,27 +3793,65 @@ export default function Page() {
         );
       })()}
 
+      {/* "View trade" modal for ANY active trade (Trades-panel row/eye):
+          read-only terms, with an orange-red "× Delete trade" button for
+          the human's own sent trades. */}
+      {viewTrade && (
+        <TradeModal title="View trade" onClose={() => setViewTrade(null)}>
+          <TradeSides
+            leftName={game.players[viewTrade.from].name}
+            leftColor={game.players[viewTrade.from].color}
+            leftCash={viewTrade.giveCash}
+            leftMax={game.players[viewTrade.from].money}
+            leftTiles={viewTrade.giveTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+            rightName={game.players[viewTrade.to].name}
+            rightColor={game.players[viewTrade.to].color}
+            rightCash={viewTrade.getCash}
+            rightMax={game.players[viewTrade.to].money}
+            rightTiles={viewTrade.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+          />
+          <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
+            {viewTrade.from === 0 && (
+              <button onClick={deleteTrade} style={{ ...btnPurple, flex: 1, background: "#e05252" }}>× Delete trade</button>
+            )}
+            <button onClick={() => setViewTrade(null)} style={btnGhost}>Close</button>
+          </div>
+        </TradeModal>
+      )}
+
       {/* Human-initiated trade modal (also the counter-offer editor when
           negotiating a bot's offer) */}
       {tradeOpen && (
-        <TradeModal title={negotiating ? `Counter-offer to ${game.players[negotiating.from]?.name ?? ""}` : "Create trade"} onClose={() => { setTradeOpen(false); setNegotiating(null); }}>
-          <label style={{ fontSize: 13, color: "#9a9ab8" }}>Trade with
-            <select value={tradeTo} onChange={(e) => { setTradeTo(Number(e.target.value)); setTradeGet([]); setTradeGetCash(0); }} style={{ marginLeft: 8, padding: 8, borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e" }}>
-              {game.players.filter((p) => p.isBot && !p.bankrupt).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
+        <TradeModal title={negotiating ? `Counter-offer to ${game.players[negotiating.from]?.name ?? ""}` : "Create a trade"} onClose={() => { setTradeOpen(false); setNegotiating(null); setTradePicking(false); }}>
+          {tradePicking && !negotiating ? (
+            <>
+              <div style={{ fontSize: 14, color: "#fff", marginBottom: 12 }}>Select a player to trade with:</div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                {game.players.filter((p) => p.isBot && !p.bankrupt).map((p) => (
+                  <button key={p.id} onClick={() => { setTradeTo(p.id); setTradeGet([]); setTradeGetCash(0); setTradePicking(false); }} style={{ ...btnPurple, width: "100%", padding: "12px 14px", display: "flex", alignItems: "center", gap: 10, fontSize: 15 }}>
+                    <FaceToken color={p.color} size={28} name={p.name} />
+                    {p.name}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
+                <button onClick={() => { setTradeOpen(false); setTradePicking(false); }} style={btnGhost}>Close</button>
+              </div>
+            </>
+          ) : (
+            <>
           <div style={{ marginTop: 14 }}>
             <TradeSides
               leftName="You"
               leftColor={game.players[0].color}
               leftCash={tradeGiveCash}
               leftMax={game.players[0].money}
-              leftTiles={game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses }))}
+              leftTiles={game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
               rightName={game.players[tradeTo]?.name ?? ""}
               rightColor={game.players[tradeTo]?.color ?? "#55556e"}
               rightCash={tradeGetCash}
               rightMax={game.players[tradeTo]?.money ?? 0}
-              rightTiles={game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses }))}
+              rightTiles={game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
               selectable
               leftSelected={tradeGive}
               rightSelected={tradeGet}
@@ -3750,8 +3867,10 @@ export default function Page() {
               onClick={sendTradeOffer}
               style={btnPurple}
             >{negotiating ? "✈ Send counter-offer" : "✈ Send trade"}</button>
-            <button onClick={() => { setTradeOpen(false); setNegotiating(null); }} style={btnGhost}>Close</button>
+            <button onClick={() => { setTradeOpen(false); setNegotiating(null); setTradePicking(false); }} style={btnGhost}>Close</button>
           </div>
+            </>
+          )}
         </TradeModal>
       )}
 
@@ -3863,6 +3982,8 @@ export default function Page() {
 /* ============================== Richup-style UI pieces ============================== */
 
 const btnPurple: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 700 };
+/** Deed-card action buttons (Richup): icon-only squares, tooltip shows the amount/effect. */
+const deedIconBtn: React.CSSProperties = { width: 44, height: 44, borderRadius: 10, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 800, fontSize: 18, display: "flex", alignItems: "center", justifyContent: "center" };
 const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, border: "1px solid #7c5cff", background: "transparent", color: "#c9bfff", fontWeight: 700 };
 
 /** Auction modal (Richup): bid history newest-first, a green progress bar,
@@ -3893,13 +4014,16 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
     return () => clearTimeout(t);
   }, [left]);
   const myMoney = game.players[0].money;
+  const tile = game.board[auction.tile];
   const bids: { inc: 2 | 10 | 100; label: string }[] = [
-    { inc: 2, label: "+2$" },
-    { inc: 10, label: "+10$" },
-    { inc: 100, label: "+100$" },
+    { inc: 2, label: "+$2" },
+    { inc: 10, label: "+$10" },
+    { inc: 100, label: "+$100" },
   ];
   return (
-    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`} onClose={onClose}>
+    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`} onClose={onClose} wide>
+      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
       <p style={{ fontSize: 15, textAlign: "center" }}>
         Current bid: <b style={{ color: "#f6c90e" }}>{fmt(auction.bid)}</b>
         {auction.bidder !== null ? ` by ${game.players[auction.bidder].name}` : " (no bids yet)"}
@@ -3940,6 +4064,37 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
       ) : (
         <p style={{ textAlign: "center", color: "#9a9ab8" }}>Waiting for {game.players[auction.current].name} to bid or pass…</p>
       )}
+        </div>
+        <div style={{ width: 190, flexShrink: 0, background: "#23234d", borderRadius: 10, padding: 12 }}>
+          <div style={{ fontSize: 13, fontWeight: 800, color: "#fff", marginBottom: 8 }}>Rent</div>
+          {tile.kind === "place" && tile.rentLevels && (
+            <div>
+              {[["with rent", 0], ["with one house", 1], ["with two houses", 2], ["with three houses", 3], ["with four houses", 4], ["with a hotel", 5]].map(([label, lvl]) => (
+                <div key={label as string} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "3px 0" }}>
+                  <span style={{ color: "#c6cfe6" }}>{label}</span><b>{fmt(tile.rentLevels![lvl as number])}</b>
+                </div>
+              ))}
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "3px 0", borderTop: "1px solid #2c2c5e", marginTop: 6 }}>
+                <span style={{ color: "#c6cfe6" }}>Price</span><b>{fmt(tile.price ?? 0)}</b>
+              </div>
+            </div>
+          )}
+          {tile.kind === "transport" && (
+            <div>
+              {[["1 transport", 25], ["2 transports", 50], ["3 transports", 100], ["4 transports", 200]].map(([label, amount]) => (
+                <div key={label as string} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "3px 0" }}>
+                  <span style={{ color: "#c6cfe6" }}>{label}</span><b>{fmt(amount as number)}</b>
+                </div>
+              ))}
+            </div>
+          )}
+          {tile.kind === "utility" && (
+            <div style={{ fontSize: 12, lineHeight: 1.6, color: "#c6cfe6" }}>
+              If one company is owned, get $4 × 🎲. If two companies are owned, get $10 × 🎲.
+            </div>
+          )}
+        </div>
+      </div>
     </Modal>
   );
 }
@@ -3951,10 +4106,10 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
 // "none") and only the panel itself catches them, so the board and the
 // property list stay clickable while the modal is open (the Payment due
 // modal used to trap the player into bankruptcy).
-function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean }) {
+function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false, wide = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean; wide?: boolean }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex, padding: 16, ...(nonBlocking ? { pointerEvents: "none" } : {}) }}>
-      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 420, maxWidth: "94vw", position: "relative", ...(nonBlocking ? { pointerEvents: "auto" } : {}) }}>
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: wide ? 640 : 420, maxWidth: "94vw", position: "relative", ...(nonBlocking ? { pointerEvents: "auto" } : {}) }}>
         {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>}
         <h3 style={{ margin: "0 0 10px", color: "#fff", textAlign: "center" }}>{title}</h3>
         {children}
@@ -3968,16 +4123,17 @@ function TradeModal({ title, children, onClose }: { title: string; children: Rea
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
       <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 22, width: 560, maxWidth: "94vw", maxHeight: "88vh", overflowY: "auto", position: "relative" }}>
         <button onClick={onClose} style={{ position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>
-        <h3 style={{ margin: "0 0 16px", color: "#a78bfa", textAlign: "center", fontSize: 17 }}>{title}</h3>
+        <h3 style={{ margin: "0 0 16px", color: "#fff", textAlign: "center", fontSize: 17 }}>{title}</h3>
         {children}
+        <span style={{ position: "absolute", left: 14, bottom: 12, fontSize: 18, opacity: 0.7 }}>💬</span>
       </div>
     </div>
   );
 }
 
 function TradeSides(props: {
-  leftName: string; leftColor: string; leftCash: number; leftMax: number; leftTiles: { id: number; name: string; price: number; houses: number }[];
-  rightName: string; rightColor: string; rightCash: number; rightMax: number; rightTiles: { id: number; name: string; price: number; houses: number }[];
+  leftName: string; leftColor: string; leftCash: number; leftMax: number; leftTiles: { id: number; name: string; price: number; houses: number; kind: Tile["kind"]; group?: number }[];
+  rightName: string; rightColor: string; rightCash: number; rightMax: number; rightTiles: { id: number; name: string; price: number; houses: number; kind: Tile["kind"]; group?: number }[];
   selectable?: boolean;
   leftSelected?: number[]; rightSelected?: number[];
   onLeftToggle?: (id: number) => void; onRightToggle?: (id: number) => void;
@@ -3996,7 +4152,7 @@ function TradeSides(props: {
 
 function TradeSide({ name, color, cash, max, tiles, selectable, selectedIds, onToggle, onCashChange }: {
   name: string; color: string; cash: number; max: number;
-  tiles: { id: number; name: string; price: number; houses: number }[];
+  tiles: { id: number; name: string; price: number; houses: number; kind: Tile["kind"]; group?: number }[];
   selectable?: boolean; selectedIds?: number[]; onToggle?: (id: number) => void; onCashChange?: (v: number) => void;
 }) {
   return (
@@ -4013,7 +4169,7 @@ function TradeSide({ name, color, cash, max, tiles, selectable, selectedIds, onT
         <span>0</span><span>{Math.max(max, 100)}</span>
       </div>
       <div style={{ textAlign: "center", marginTop: 4 }}>
-        <span style={{ display: "inline-block", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", borderRadius: 999, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>{fmt(cash)}</span>
+        <span style={{ display: "inline-block", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", borderRadius: 999, padding: "2px 12px", fontSize: 12, fontWeight: 700 }}>{fmtPill(cash)}</span>
       </div>
       <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 6 }}>
         {tiles.length === 0 && <div style={{ fontSize: 12, color: "#6f78a8" }}>No properties</div>}
@@ -4029,6 +4185,13 @@ function TradeSide({ name, color, cash, max, tiles, selectable, selectedIds, onT
               title={unavailable ? "Properties with houses can't be traded" : undefined}
               style={{ background: bg, opacity: unavailable ? 0.6 : 1, cursor: selectable && !unavailable ? "pointer" : "default", color: "#fff", borderRadius: 10, padding: "8px 12px", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}
             >
+              {t.kind === "place" && t.group !== undefined ? (
+                <span style={{ width: 10, height: 10, borderRadius: "50%", background: GROUPS[t.group].color, flexShrink: 0 }} />
+              ) : t.kind === "transport" ? (
+                <span style={{ fontSize: 14, flexShrink: 0, lineHeight: 1 }}>✈️</span>
+              ) : t.kind === "utility" ? (
+                <span style={{ fontSize: 14, flexShrink: 0, lineHeight: 1 }}>⚡</span>
+              ) : null}
               <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span><b style={{ marginLeft: "auto", whiteSpace: "nowrap", flexShrink: 0 }}>{fmt(t.price)}</b>
             </div>
           );
@@ -4040,8 +4203,10 @@ function TradeSide({ name, color, cash, max, tiles, selectable, selectedIds, onT
 
 /** Round cartoon face token: a bright blob with two big white googly eyes
     close together in the upper-middle, pupils offset to the lower-right for
-    the playful sideways look, and a small smile — exactly like Richup's blobs. */
-function FaceToken({ color, size, name }: { color: string; size: number | string; name: string }) {
+    the playful sideways look, and a small smile — exactly like Richup's blobs.
+    `flat` renders the solid colour only (no eyes/smile): Richup's appearance
+    picker shows unselected faces flat and eyes only on the selected one. */
+function FaceToken({ color, size, name, flat }: { color: string; size: number | string; name: string; flat?: boolean }) {
   return (
     <span
       title={name}
@@ -4051,13 +4216,17 @@ function FaceToken({ color, size, name }: { color: string; size: number | string
         boxShadow: "0 1px 3px rgba(0,0,0,0.4)",
       }}
     >
-      <span style={{ position: "absolute", left: "24%", top: "24%", width: "25%", height: "25%", borderRadius: "50%", background: "#fff" }}>
-        <span style={{ position: "absolute", left: "42%", top: "42%", width: "55%", height: "55%", borderRadius: "50%", background: "#111" }} />
-      </span>
-      <span style={{ position: "absolute", right: "24%", top: "24%", width: "25%", height: "25%", borderRadius: "50%", background: "#fff" }}>
-        <span style={{ position: "absolute", left: "42%", top: "42%", width: "55%", height: "55%", borderRadius: "50%", background: "#111" }} />
-      </span>
-      <span style={{ position: "absolute", left: "35%", bottom: "16%", width: "30%", height: "12%", borderBottom: "2px solid #111", borderRadius: "50%" }} />
+      {!flat && (
+        <>
+          <span style={{ position: "absolute", left: "24%", top: "24%", width: "25%", height: "25%", borderRadius: "50%", background: "#fff" }}>
+            <span style={{ position: "absolute", left: "42%", top: "42%", width: "55%", height: "55%", borderRadius: "50%", background: "#111" }} />
+          </span>
+          <span style={{ position: "absolute", right: "24%", top: "24%", width: "25%", height: "25%", borderRadius: "50%", background: "#fff" }}>
+            <span style={{ position: "absolute", left: "42%", top: "42%", width: "55%", height: "55%", borderRadius: "50%", background: "#111" }} />
+          </span>
+          <span style={{ position: "absolute", left: "35%", bottom: "16%", width: "30%", height: "12%", borderBottom: "2px solid #111", borderRadius: "50%" }} />
+        </>
+      )}
     </span>
   );
 }
