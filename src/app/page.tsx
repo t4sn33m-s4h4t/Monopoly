@@ -2275,38 +2275,114 @@ export default function Page() {
               // edge, centred, all four corners rounded (not a full-edge
               // bar). Unowned tiles show no label. The set colour survives
               // as a thin line under the tile name so groups stay identifiable.
-              // Vacation's label is green (Richup's Vacation tile is green,
-              // never yellow).
-              const barColor = owner ? owner.color : tile.kind === "vacation" ? "#22c55e" : null;
+              // Vacation gets NO label (Rebuild 11): the old green label
+              // rendered for the unowned Vacation tile and sat directly
+              // behind the "Vacation" text as a green blob — that was the
+              // blob, not the palm (the palm has no circle and its glow
+              // was already removed). Vacation's green identity comes
+              // from the palm itself and the green pot-amount text.
+              const barColor = owner ? owner.color : null;
               const barStyle: React.CSSProperties =
                 side === "top" ? { top: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } :
                 side === "bottom" ? { bottom: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } :
                 side === "left" ? { left: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
                 side === "right" ? { right: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
-                tile.kind === "vacation" ? { bottom: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } : {};
-              // Token sizing + placement (Rebuild 10): tokens are SMALLER
-              // than before (3.0/2.6/2.3cqw on a ~9.09cqw tile) and each
-              // token sits in its OWN corner of the tile — never centred
-              // on the name, never overlapping another token. The corners
-              // are ordered inner-first (toward the board centre), so the
-              // first token lands on the inner corner and extra tokens
-              // spread to the other corners. The hop animation and the
-              // upright eyes are unchanged: each token is its own
-              // absolutely-positioned span, and the bounce transform runs
-              // on the span itself (it does not use transform for
-              // positioning, so the hop still works).
-              const tokSize = tokens.length === 1 ? 3.0 : tokens.length === 2 ? 2.6 : 2.3;
-              const CORNER_OFF = "0.35cqw";
-              const tokCorners: React.CSSProperties[] =
-                side === "top" ? [{ left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
-                side === "bottom" ? [{ left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }] :
-                side === "left" ? [{ right: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }] :
-                side === "right" ? [{ left: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
-                // Corner tiles: the inner corner (toward the board centre) first.
-                tile.id === 0 ? [{ right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }] :
-                tile.id === 10 ? [{ left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
-                tile.id === 20 ? [{ left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }] :
-                [{ right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }];
+                {};
+              // Token sizing + placement (Rebuild 11): the Rebuild 10
+              // corner anchoring put the FIRST tokens on the INNER corners
+              // — exactly where the price pill sits (centred on the inner
+              // edge) — so tokens covered the price (80$ Keraniganj, 100$
+              // Uttara, 240$ Badda); and on START the centred "START"
+              // text (the 3rd token, top-right corner, sat on the "T").
+              // Root cause: the corners are NOT free space — the price
+              // pill owns the inner edge's middle, the owner pill owns
+              // the outer edge's middle, the name owns the middle band,
+              // and corner tiles centre their content. So slots are
+              // chosen per tile SHAPE (tile ≈ 9.09cqw square), each
+              // verified clear of BOTH the name and the price pill:
+              //  - horizontal place/transport/utility: outer corners
+              //    first (the pill is on the inner edge); inner corners
+              //    only for the 3rd/4th token, at 1.5cqw — which clears
+              //    the widest 4-char pill ("100$") by ~0.2cqw;
+              //  - horizontal Income Tax: the "Earnings Tax" title spans
+              //    the top, so the middle-left/right edges beside the
+              //    icon are used instead (Luxury Tax is vertical, so it
+              //    never hits this branch);
+              //  - horizontal Treasure/Surprise: the 5.0cqw icon + the
+              //    full-width name leave only the left/right edges,
+              //    stacked, at 1.5cqw;
+              //  - vertical tiles: the price pill owns the outer edge's
+              //    TOP third and the owner pill the outer MIDDLE third,
+              //    so slots are inner-bottom, outer-bottom, inner-top
+              //    (inset 1.2cqw to clear the set-colour line) and, for
+              //    the 4th token, inner-middle (may graze the thin
+              //    set-colour line on unowned places or the upright icon
+              //    on special tiles — never the name or the price);
+              //    vertical Treasure/Surprise have no price pill, so the
+              //    4th slot is the free outer-top corner instead;
+              //  - corner tiles: centred content, so tokens are always
+              //    1.5cqw; START/Jail/Vacation start at the bottom
+              //    corners, Go to Jail at the top corners (its "Go to
+              //    jail" text sits at the bottom).
+              // Sizes: 1–2 tokens -> 2.0cqw, 3–4 tokens -> 1.5cqw
+              // (edge tiles); corner tiles and horizontal Treasure/
+              // Surprise always 1.5cqw. Two tokens never share a slot.
+              // The hop animation and the upright eyes are unchanged:
+              // each token is its own absolutely-positioned span, and
+              // the bounce transform runs on the span itself (it does
+              // not use transform for positioning, so the hop still
+              // works).
+              const isCornerTile = side === "corner";
+              const tokSize = isCornerTile || ((side === "top" || side === "bottom") && (tile.kind === "treasure" || tile.kind === "surprise"))
+                ? 1.5
+                : tokens.length <= 2 ? 2.0 : 1.5;
+              const OFF = "0.35cqw";
+              const INSET = "1.2cqw"; // inner-top slot inset: clears the set-colour line
+              let tokSlots: React.CSSProperties[];
+              if (isCornerTile) {
+                // Go to Jail's text sits at the bottom, so its tokens start at the top.
+                tokSlots = tile.id === 30
+                  ? [{ left: OFF, top: OFF }, { right: OFF, top: OFF }, { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF }]
+                  : [{ left: OFF, bottom: OFF }, { right: OFF, bottom: OFF }, { left: OFF, top: OFF }, { right: OFF, top: OFF }];
+              } else if (tile.kind === "tax" && (side === "top" || side === "bottom")) {
+                // Income Tax is the only horizontal tax tile (Luxury Tax is vertical).
+                tokSlots = [
+                  { left: OFF, top: "3.9cqw" }, { right: OFF, top: "3.9cqw" },
+                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                ];
+              } else if ((tile.kind === "treasure" || tile.kind === "surprise") && (side === "top" || side === "bottom")) {
+                tokSlots = [
+                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
+                  { left: OFF, top: "2.05cqw" }, { right: OFF, top: "2.05cqw" },
+                ];
+              } else if (side === "top") {
+                tokSlots = [
+                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
+                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                ];
+              } else if (side === "bottom") {
+                tokSlots = [
+                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
+                ];
+              } else if (side === "left") {
+                const fourth = tile.kind === "treasure" || tile.kind === "surprise"
+                  ? { left: OFF, top: OFF }
+                  : { right: OFF, top: "3.6cqw" };
+                tokSlots = [
+                  { right: OFF, bottom: OFF }, { left: OFF, bottom: OFF },
+                  { right: INSET, top: OFF }, fourth,
+                ];
+              } else {
+                // side === "right"
+                const fourth = tile.kind === "treasure" || tile.kind === "surprise"
+                  ? { right: OFF, top: OFF }
+                  : { left: OFF, top: "3.6cqw" };
+                tokSlots = [
+                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                  { left: INSET, top: OFF }, fourth,
+                ];
+              }
               // Player highlights — rings/glows only, never a solid fill:
               // click an avatar -> ring the tile that player stands on (their
               // colour); hover a player row -> glow every tile they own.
@@ -2533,16 +2609,17 @@ export default function Page() {
                   {st.mortgaged && (
                     <div title="Mortgaged — no rent is collected on this tile" style={{ position: "absolute", top: "0.30cqw", right: "0.30cqw", zIndex: 7, background: "#f5c518", color: "#111", borderRadius: 999, width: "2.52cqw", height: "2.52cqw", minWidth: 14, minHeight: 14, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.47cqw", fontWeight: 900, lineHeight: 1, boxShadow: "0 0 0 1px rgba(0,0,0,0.45)" }}>▼</div>
                   )}
-                  {/* Tokens, one per corner (inner corner first): each
+                  {/* Tokens, one per shape-chosen slot (Rebuild 11): each
                       token is its own absolutely-positioned span, so
-                      tokens never cover the tile name and never overlap
-                      each other. The hop replays on every tile: the key
-                      includes the token's displayed tile, so each step
-                      mounts a fresh span and the bounce animation runs
-                      again. The token itself is never rotated — its eyes
-                      always face forward, even on vertical-column tiles. */}
+                      tokens never cover the tile name or the price pill
+                      and never overlap each other. The hop replays on
+                      every tile: the key includes the token's displayed
+                      tile, so each step mounts a fresh span and the bounce
+                      animation runs again. The token itself is never
+                      rotated — its eyes always face forward, even on
+                      vertical-column tiles. */}
                   {tokens.map((p, i) => (
-                    <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ position: "absolute", zIndex: 6, display: "inline-flex", ...tokCorners[i % tokCorners.length] }}>
+                    <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ position: "absolute", zIndex: 6, display: "inline-flex", ...tokSlots[i % tokSlots.length] }}>
                       <FaceToken color={p.color} size={`${tokSize}cqw`} name={p.name} />
                     </span>
                   ))}
@@ -2684,9 +2761,17 @@ export default function Page() {
   if (!game) {
     const locked = !joined;
     return (
-      <div style={{ height: "100vh", overflow: "hidden", background: "#0a0a1a", padding: "10px 12px 24px" }}>
+      <div className="lobby-root" style={{ background: "#0a0a1a", padding: "10px 12px 24px" }}>
         <style>{`
-          .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 16px; align-items: stretch; max-width: 1900px; margin: 0 auto; padding: 0 6px; height: 100%; }
+          .lobby-root { height: 100vh; height: 100dvh; overflow: hidden; }
+          /* grid-template-rows: minmax(0, 1fr) is what makes the lobby fit:
+             without an explicit row track the single implicit row is
+             content-sized, so the right column grows to its full content
+             height (~1100px), its overflow-y: auto never engages, and the
+             settings sit below the fold. The 1fr row constrains every
+             column to the viewport height, so each column scrolls
+             internally and the page itself cannot scroll. */
+          .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 16px; align-items: stretch; max-width: 1900px; margin: 0 auto; padding: 0 6px; height: 100%; min-height: 0; overflow: hidden; }
           .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; min-height: 0; overflow-y: auto; }
           .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; min-height: 0; overflow-y: auto; }
           .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; min-height: 0; overflow-y: auto; }
@@ -2695,7 +2780,7 @@ export default function Page() {
           .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
           .tile { background: #2b2b57; color: #fff; border-radius: 0; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
           @media (max-width: 1100px) {
-            .rich-layout { grid-template-columns: 1fr; overflow-y: auto; }
+            .rich-layout { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; }
             .rich-centre { order: 1; width: 100%; }
             .rich-right { order: 2; width: 100%; }
             .rich-left { order: 3; width: 100%; }
@@ -2795,7 +2880,7 @@ export default function Page() {
                       {/* Decorative dice: same reserved box as the game centre
                           (90px settled dice in a 132px wrap) so the tilted
                           cubes never cover the Start Game button below. */}
-                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 132, alignItems: "center", justifyContent: "center" }}>
+                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 150, alignItems: "center", justifyContent: "center" }}>
                         <Die value={3} rolling={false} variant={1} size={90} />
                         <Die value={4} rolling={false} variant={2} size={90} />
                       </div>
@@ -3113,7 +3198,7 @@ export default function Page() {
                   dice while rolling (~200px wrap), shrinking to 90px once
                   settled (~132px wrap) so the dice never cover the timer,
                   buttons, "is playing" line or log. */}
-              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 200 : 132, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
+              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 232 : 150, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
@@ -4136,21 +4221,30 @@ function Die({ value, rolling, variant, size = 140, spinsX, spinsY }: { value: n
   const totalY = end.y - start.y + 360 * (spinsY ?? (variant === 1 ? 0 : 1));
   return (
     <div style={{ width: size, height: size, perspective: "1000px", position: "relative" }}>
-      {/* Shadow under the die, PLAINLY visible: the old near-black ellipse
-          was invisible on the near-black board centre (#0d0d24) — black
-          on near-black — and only ~11px of it stuck out below the die.
-          Now a soft LIGHT pool (a faint lavender glow) sits under each
-          die first, and the dark shadow sits on top of it, bigger and
-          darker, extending further below the die — so the dark ellipse
-          reads against the light pool. The pool is static; the shadow
-          animates in sync with the jump (dieShadow keyframes) and stays
-          as a soft resting shadow under a settled die. */}
+      {/* Shadow under the die — ROOT CAUSE of the missing shadow (Rebuild
+          11): the old ellipses sat INSIDE the tilted cube's projected
+          silhouette. At rest the cube tilts ~30° (DIE_REST), so its lowest
+          point dips ~0.16x the die size below the die box while the old
+          shadow only reached 0.16x below — and the old shadow (1.05x
+          wide) was NARROWER than the cube's projected width (~1.27x) —
+          so the cube, which paints above the shadows (DOM order),
+          completely hid the resting shadow; mid-roll the hop lifts the
+          cube and exposes the shadow intermittently, which is why only
+          the LEFT die's shadow was ever caught on camera (the two dice
+          tumble on different phases). Fix: both layers now sit BELOW
+          the cube's lowest dip (bottom -0.32x) and WIDER than the cube
+          (1.50-1.55x), so the lower half of each ellipse plus its ends
+          are always visible, rolling or settled. The pool is static; the
+          dark shadow animates in sync with the jump (dieShadow keyframes)
+          while rolling and stays as a soft resting ellipse (die-shadow-
+          rest) under a settled die. The dice-wrap heights grew (150/232)
+          so the lowered shadows fit inside the wrap. */}
       <div
-        style={{ position: "absolute", left: "50%", bottom: -size * 0.18, width: size * 1.30, height: size * 0.38, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(150,165,255,0.30) 0%, rgba(150,165,255,0.12) 50%, rgba(150,165,255,0) 75%)", transform: "translateX(-50%)" }}
+        style={{ position: "absolute", left: "50%", bottom: -size * 0.32, width: size * 1.55, height: size * 0.32, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(150,165,255,0.30) 0%, rgba(150,165,255,0.12) 50%, rgba(150,165,255,0) 75%)", transform: "translateX(-50%)" }}
       />
       <div
-        className={rolling ? "die-shadow" : undefined}
-        style={{ position: "absolute", left: "50%", bottom: -size * 0.16, width: size * 1.05, height: size * 0.22, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.75) 50%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
+        className={rolling ? "die-shadow" : "die-shadow-rest"}
+        style={{ position: "absolute", left: "50%", bottom: -size * 0.32, width: size * 1.50, height: size * 0.26, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.75) 50%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
       />
       <div
         className={rolling ? (variant === 1 ? "die-flip1" : "die-flip2") : undefined}

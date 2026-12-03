@@ -60,6 +60,9 @@ a { color: #7c5cff; }
   96% { transform: translateX(-50%) scale(1); opacity: 0.9; }
 }
 .die-shadow { animation: dieShadow 2s cubic-bezier(.2,.55,.25,1) both; }
+/* Resting shadow under a settled die: the same soft ellipse, static —
+   it sits below the tilted cube's lowest point, so it stays visible. */
+.die-shadow-rest { opacity: 0.9; }
 /* Focus effect while the dice roll (Richup): the city tiles blur and dim
    slightly while the big dice tumble in the centre, then sharpen again
    when the dice settle — the blur hits the tile layer only, never the
