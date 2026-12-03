@@ -858,6 +858,11 @@ export default function Page() {
   const gameRef = useRef<GameState | null>(null);
   gameRef.current = game;
   const botTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Auction liveness: when the auction last advanced (a bid/pass or a new
+  // current bidder). The turn-clock backstop uses it to tell a stuck auction
+  // from a merely slow one (see the turn-clock interval below).
+  const auctionLastActRef = useRef(0);
+  const auctionKeyRef = useRef("");
 
   function startGame() {
     const div = getDivision(divisionId);
@@ -1100,6 +1105,9 @@ export default function Page() {
   }
 
   function startAuction(tileId: number) {
+    // Close the floating deed card — it would otherwise stay open behind
+    // the auction modal and could not be clicked away.
+    setSelectedTile(null);
     setGame((prev) => {
       if (!prev) return prev;
       const g = clone(prev);
@@ -1127,11 +1135,16 @@ export default function Page() {
     g.turnPhase = endLandingPhase(g);
   }
 
-  function auctionAct(action: "bid2" | "bid10" | "bid100" | "pass") {
+  /** A bid/pass in the auction. `actorId` (when given) must be the auction's
+      current bidder — a stale bot timer can never bid/pass for the wrong
+      player (e.g. the human) because the check runs inside the updater
+      against the latest state. */
+  function auctionAct(action: "bid2" | "bid10" | "bid100" | "pass", actorId?: number) {
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "auction") return prev;
       const g = clone(prev);
       const a = g.pending as { type: "auction"; tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] };
+      if (actorId !== undefined && a.current !== actorId) return prev;
       const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
       const bidder = g.players[a.current];
       if (action === "pass") {
@@ -1315,6 +1328,9 @@ export default function Page() {
 
   /** Sell a property back to the bank for 50% of its price (Richup's trash button). */
   function sellProperty(tileId: number) {
+    // Close the floating deed card — selling may start an auction, whose
+    // modal must not open behind the card.
+    setSelectedTile(null);
     setGame((prev) => {
       if (!prev) return prev;
       const g = clone(prev);
@@ -1396,7 +1412,11 @@ export default function Page() {
     for (const id of getTiles) g.tiles[id].owner = from;
     g.players[from].money = g.players[from].money - giveCash + getCash;
     g.players[to].money = g.players[to].money - getCash + giveCash;
-    log(g, `${g.players[to].name} accepted a trade created by ${g.players[from].name}.`);
+    // Name exactly what changed hands, so an executed trade is visible in
+    // the log (a bare "accepted" line hid whether the swap happened).
+    const giveDesc = [...giveTiles.map((id) => g.board[id].name), ...(giveCash > 0 ? [fmt(giveCash)] : [])].join(" + ") || "nothing";
+    const getDesc = [...getTiles.map((id) => g.board[id].name), ...(getCash > 0 ? [fmt(getCash)] : [])].join(" + ") || "nothing";
+    log(g, `${g.players[to].name} accepted a trade from ${g.players[from].name}: ${giveDesc} for ${getDesc}.`);
   }
 
   /** Build a bot's counter-offer to an offer it just received (offerer's
@@ -1508,6 +1528,76 @@ export default function Page() {
     });
   }
 
+  /** A bot's auction move. ROOT CAUSE of the auction soft-lock (verified
+      twice with Auction ON): the auction's current bidder rotates among ALL
+      players, but the main bot effect only runs for the player whose game
+      turn it is — so when the current bidder was a bot on someone else's
+      turn, nobody ever acted and the modal sat on "Waiting for Rahim to bid
+      or pass…" forever. This helper is called by the dedicated auction
+      effect below for ANY bot whose auction turn it is. The historyLen
+      guard rejects stale calls: if the auction moved on since this move
+      was scheduled, it does nothing (so a late timer can never bid/pass
+      for the wrong player — e.g. the human). */
+  function botAuctionMove(botId: number, historyLen: number) {
+    const g = gameRef.current;
+    if (!g || g.winner !== null) return;
+    const pend = g.pending;
+    if (!pend || pend.type !== "auction") return;
+    if (pend.current !== botId) return;
+    if (pend.history.length !== historyLen) return;
+    const cur = g.players[botId];
+    if (!cur || !cur.isBot || cur.bankrupt) return;
+    const t = g.board[pend.tile];
+    // Valuation: roughly the property price, double when it completes a set.
+    const completes = t.kind === "place" && t.group !== undefined &&
+      groupTiles(g, t.group).filter((id) => g.tiles[id].owner === botId).length === groupTiles(g, t.group).length - 1;
+    const maxBid = Math.min(Math.floor((t.price ?? 0) * (completes ? 2 : 1.25)), cur.money - 80);
+    if (pend.bid < maxBid && Math.random() < 0.7) {
+      const r = Math.random();
+      auctionAct(r < 0.55 ? "bid10" : r < 0.8 ? "bid2" : "bid100", botId);
+    } else auctionAct("pass", botId);
+  }
+
+  /** A bot answers a pending trade offer addressed to it: accept if fair,
+      counter once if it dislikes the offer, else decline. The `key` is the
+      offer's identity (terms + negotiation count) captured when the answer
+      was scheduled — if the pending offer changed meanwhile, do nothing, so
+      a late timer can never answer the wrong offer. Used by botStep and by
+      the dedicated trade-offer effect below. */
+  function botAnswerTradeOffer(botId: number, key: string) {
+    const g = gameRef.current;
+    if (!g || g.winner !== null) return;
+    const pend = g.pending;
+    if (!pend || pend.type !== "tradeOffer" || pend.to !== botId) return;
+    const nowKey = `${pend.from}:${pend.to}:${pend.giveTiles.join(",")}:${pend.getTiles.join(",")}:${pend.giveCash}:${pend.getCash}:${pend.negotiations ?? 0}`;
+    if (nowKey !== key) return;
+    const bot = g.players[botId];
+    if (!bot || !bot.isBot || bot.bankrupt) return;
+    if (evaluateBotTrade(g, botId, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash)) { acceptTradeOffer(); return; }
+    if (!pend.botNegotiated && Math.random() < 0.5) {
+      const counter = buildBotCounter(g, botId, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash);
+      if (counter) {
+        setGame((prev) => {
+          if (!prev || prev.pending?.type !== "tradeOffer") return prev;
+          const ng = clone(prev);
+          ng.pending = { type: "tradeOffer", from: botId, to: 0, giveTiles: counter.giveTiles, getTiles: counter.getTiles, giveCash: counter.giveCash, getCash: counter.getCash, negotiations: (pend.negotiations ?? 0) + 1, lastNegotiator: botId, botNegotiated: true, resumePhase: pend.resumePhase ?? "needRoll" };
+          ng.turnPhase = "await";
+          log(ng, `${ng.players[botId].name} filed a negotiation with ${ng.players[0].name}.`);
+          ng.seq += 1;
+          return ng;
+        });
+        return;
+      }
+    }
+    declineTradeOffer();
+  }
+
+  /** Identity of a pending trade offer (terms + negotiation count), used to
+      reject stale bot answers. */
+  function tradeOfferKey(pend: { from: number; to: number; giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number; negotiations?: number }): string {
+    return `${pend.from}:${pend.to}:${pend.giveTiles.join(",")}:${pend.getTiles.join(",")}:${pend.giveCash}:${pend.getCash}:${pend.negotiations ?? 0}`;
+  }
+
   /* ---- Bot automation ---- */
   function botStep() {
     const g = gameRef.current;
@@ -1541,35 +1631,12 @@ export default function Page() {
         return;
       }
       if (pend.type === "auction") {
-        if (pend.current !== cur.id) return; // waiting on the human
-        const t = g.board[pend.tile];
-        const maxBid = Math.min(Math.floor((t.price ?? 0) * 1.25), cur.money - 80);
-        if (pend.bid < maxBid && Math.random() < 0.7) {
-          const r = Math.random();
-          auctionAct(r < 0.55 ? "bid10" : r < 0.8 ? "bid2" : "bid100");
-        } else auctionAct("pass");
+        if (pend.current !== cur.id) return; // waiting on the human (or another bot — the auction effect covers them)
+        botAuctionMove(cur.id, pend.history.length);
         return;
       }
       if (pend.type === "tradeOffer") {
-        if (pend.to === cur.id) {
-          if (evaluateBotTrade(g, cur.id, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash)) acceptTradeOffer();
-          else if (!pend.botNegotiated && Math.random() < 0.5) {
-            // The bot negotiates once with a counter-offer instead of declining.
-            const counter = buildBotCounter(g, cur.id, pend.giveTiles, pend.getTiles, pend.giveCash, pend.getCash);
-            if (counter) {
-              setGame((prev) => {
-                if (!prev || prev.pending?.type !== "tradeOffer") return prev;
-                const ng = clone(prev);
-                ng.pending = { type: "tradeOffer", from: cur.id, to: 0, giveTiles: counter.giveTiles, getTiles: counter.getTiles, giveCash: counter.giveCash, getCash: counter.getCash, negotiations: (pend.negotiations ?? 0) + 1, lastNegotiator: cur.id, botNegotiated: true, resumePhase: pend.resumePhase ?? "needRoll" };
-                ng.turnPhase = "await";
-                log(ng, `${cur.name} filed a negotiation with ${ng.players[0].name}.`);
-                ng.seq += 1;
-                return ng;
-              });
-            } else declineTradeOffer();
-          }
-          else declineTradeOffer();
-        }
+        if (pend.to === cur.id) botAnswerTradeOffer(cur.id, tradeOfferKey(pend));
         return;
       }
       return;
@@ -1644,6 +1711,54 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq, game?.turnPhase]);
 
+  // Auction bot turns: the auction's current bidder rotates among ALL
+  // players, not just the player whose game turn it is, so the main bot
+  // effect above never fires for a bot whose auction turn comes on
+  // someone else's game turn. Without this effect the auction stalls
+  // forever on "Waiting for X to bid or pass…" (verified soft-lock).
+  useEffect(() => {
+    if (!game || game.winner !== null) return;
+    const pend = game.pending;
+    if (!pend || pend.type !== "auction") return;
+    const cur = game.players[pend.current];
+    if (!cur || !cur.isBot || cur.bankrupt) return;
+    const historyLen = pend.history.length;
+    const t = setTimeout(() => botAuctionMove(cur.id, historyLen), 1100 + Math.random() * 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.seq, game?.turnPhase]);
+
+  // Pending trade offers addressed to a bot (e.g. the human's counter-offer)
+  // are never answered by the main bot effect either — it only runs for the
+  // game-turn player, and the human's turn is "await" while the offer is
+  // pending, so the game would sit there forever. Answer them here.
+  useEffect(() => {
+    if (!game || game.winner !== null) return;
+    const pend = game.pending;
+    if (!pend || pend.type !== "tradeOffer") return;
+    const to = game.players[pend.to];
+    if (!to || !to.isBot || to.bankrupt) return;
+    const key = tradeOfferKey(pend);
+    const t = setTimeout(() => botAnswerTradeOffer(to.id, key), 1100 + Math.random() * 900);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [game?.seq, game?.turnPhase]);
+
+  // Auction liveness: record when the auction last advanced, so the
+  // turn-clock backstop can tell a stuck auction from a slow one.
+  useEffect(() => {
+    const pend = game?.pending;
+    if (pend?.type === "auction") {
+      const key = `${pend.history.length}:${pend.current}`;
+      if (auctionKeyRef.current !== key) {
+        auctionKeyRef.current = key;
+        auctionLastActRef.current = Date.now();
+      }
+    } else {
+      auctionKeyRef.current = "";
+    }
+  });
+
   // Sound: dice rattle whenever a roll starts (human or bot — both use doRoll/jailRoll).
   useEffect(() => {
     if (rolling) playSound("dice");
@@ -1667,6 +1782,16 @@ export default function Page() {
     const iv = setInterval(() => {
       const left = Math.max(0, Math.ceil((turnDeadlineRef.current - Date.now()) / 1000));
       setTurnLeft(left);
+      // Auction backstop: if an auction has seen no bid/pass for 60s it is
+      // stuck (bots act in ~2s, the "Sold in" countdown gives the human
+      // 10s) — force-close it with the highest bid so far instead of
+      // stalling forever. Checked on every tick, not only at zero, because
+      // the 3:00 turn deadline is per game-turn, not per auction.
+      const ag = gameRef.current;
+      if (ag?.pending?.type === "auction" && auctionLastActRef.current > 0 && Date.now() - auctionLastActRef.current > 60000) {
+        auctionTimeout();
+        return;
+      }
       if (left > 0) return;
       const g = gameRef.current;
       if (!g || g.winner !== null) return;
@@ -1763,12 +1888,15 @@ export default function Page() {
   // Surprise/Treasure card banner: Richup shows it on the side of the board and
   // it stays until the player closes it with the X. Bot-drawn cards auto-dismiss
   // after ~3s instead (a bot's card lingering over the board blocked the view).
+  // The HUMAN's own card shows only the modal (which waits for Continue) —
+  // showing the banner too doubled the presentation.
   const cardBannerBotRef = useRef(false);
   useEffect(() => {
     if (!game || game.pending?.type !== "card") return;
     const c = game.pending.card;
-    cardBannerBotRef.current = !!game.players[game.turn]?.isBot;
-    setCardBanner({ deck: game.pending.deck, title: c.title, text: c.text, key: Date.now() });
+    const isBotCard = !!game.players[game.turn]?.isBot;
+    cardBannerBotRef.current = isBotCard;
+    if (isBotCard) setCardBanner({ deck: game.pending.deck, title: c.title, text: c.text, key: Date.now() });
     playSound("card");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.pending]);
@@ -1986,10 +2114,15 @@ export default function Page() {
               // Fluid type: the board is 680px at most, so 1cqw = 6.8px there and
               // the text shrinks in proportion on smaller boards instead of spilling out.
               // A tile is only ~54px: horizontal names get ~47px of width, so the
-              // font must fit one line (avg glyph ~0.55em); vertical names run
-              // top-to-bottom at 8px and wrap into columns (see the name div).
-              const namePx = isVertical ? 8 : Math.min(10.5, Math.max(7, 86 / Math.max(1, shortName.length)));
+              // font must fit one line (avg glyph ~0.58em for Nunito bold) — the
+              // old 86/len put 11-char names exactly at the limit, so
+              // "Mohammadpur" wrapped mid-word. 76/len leaves real margin.
+              const namePx = Math.min(10.5, Math.max(6.5, 76 / Math.max(1, shortName.length)));
               const nameFont = `${(namePx / 6.8).toFixed(2)}cqw`;
+              // Rotated vertical labels run along the tile's height (~48px
+              // usable), so the font is sized from the name length at
+              // ~0.58em per glyph and the whole name always fits.
+              const vFontPx = Math.min(8.5, 48 / (Math.max(1, shortName.length) * 0.58));
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? "10%" : fmt(75)) : null;
               // Richup puts the price pill on the OUTER edge (top edge for the
               // top row, right edge for the right column...), offset to one side.
@@ -2071,7 +2204,9 @@ export default function Page() {
                   {tile.kind === "tax" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2, padding: "0.30cqw" }}>
                       <div style={{ color: "#c6cfe6", fontWeight: 900, fontSize: "2.65cqw", lineHeight: 1 }}>$</div>
-                      <div style={{ fontSize: "1.25cqw", fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "break-word", maxWidth: "100%", overflow: "hidden" }}>{tile.name}</div>
+                      {/* 1.1cqw so "Luxury Tax" / "Income Tax" fit one line in
+                          a 54px tile — the old 1.25cqw clipped to "…ry Tax". */}
+                      <div style={{ fontSize: "1.1cqw", fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.1, overflowWrap: "break-word", wordBreak: "break-word", width: "100%", maxWidth: "100%", overflow: "hidden" }}>{tile.name}</div>
                     </div>
                   )}
                   {(tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
@@ -2080,17 +2215,40 @@ export default function Page() {
                           vertical tile the icon + name cannot both fit in 54px. */}
                       {tile.kind === "transport" && !isVertical && <PlaneGlyph size="1.62cqw" />}
                       {tile.kind === "utility" && !isVertical && <span style={{ fontSize: "1.62cqw", lineHeight: 1, color: "#7cc4ff" }}>⚡</span>}
-                      <div
-                        style={{
-                          fontSize: nameFont, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.15,
-                          overflow: "hidden", maxHeight: "100%", maxWidth: "100%", overflowWrap: "break-word",
-                          ...(isVertical ? { writingMode: "vertical-rl" as const, height: "88%" } : {}),
-                        }}
-                      >{shortName}</div>
-                      {tile.kind === "place" && group && !owner && (
+                      {/* Horizontal tiles only: vertical tiles get a rotated
+                          label below — the old vertical-rl columns clipped
+                          mid-word on a 54px tile (verified: "Gazip…",
+                          "Dhanmo…", "Mohammad pur"). */}
+                      {!isVertical && (
+                        <div
+                          style={{
+                            fontSize: nameFont, fontWeight: 700, color: "#fff", textAlign: "center", lineHeight: 1.15,
+                            overflow: "hidden", maxHeight: "100%", maxWidth: "100%", overflowWrap: "break-word",
+                          }}
+                        >{shortName}</div>
+                      )}
+                      {!isVertical && tile.kind === "place" && group && !owner && (
                         <div style={{ width: "60%", height: 3, borderRadius: 2, background: group.color, marginTop: 2, flexShrink: 0 }} />
                       )}
                     </div>
+                  )}
+                  {/* Vertical tiles: the name as a ROTATED horizontal label.
+                      A rotated label's length runs along the tile's height
+                      (~48px usable), so the font is sized from the name
+                      length and the whole name always fits — no wrapping,
+                      no clipping, no mid-word breaks. Left column reads
+                      bottom-to-top, right column top-to-bottom. */}
+                  {isVertical && (tile.kind === "place" || tile.kind === "transport" || tile.kind === "utility") && (
+                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 2, pointerEvents: "none" }}>
+                      <div style={{ transform: `rotate(${side === "left" ? -90 : 90}deg)`, whiteSpace: "nowrap", fontSize: `${(vFontPx / 6.8).toFixed(2)}cqw`, fontWeight: 700, color: "#fff", lineHeight: 1 }}>{shortName}</div>
+                    </div>
+                  )}
+                  {/* Vertical tiles: the set-colour line as a thin vertical
+                      strip on the inner edge (a horizontal line under the
+                      name would cross the rotated label). Clear of the
+                      flag disc, which sits at the bottom of the inner edge. */}
+                  {isVertical && tile.kind === "place" && group && !owner && (
+                    <div style={{ position: "absolute", zIndex: 2, width: 3, top: "12%", bottom: "45%", background: group.color, borderRadius: 2, ...(side === "left" ? { right: "0.7cqw" } : { left: "0.7cqw" }) }} />
                   )}
                   {pillValue !== null && side !== "corner" && (
                     <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.62cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 1.03cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
@@ -2369,7 +2527,7 @@ export default function Page() {
                       <div style={{ fontSize: 13, color: "#9a9ab8" }}>Joined room {roomCode}</div>
                       <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 460, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
                         {lobbyLog.slice(0, 9).map((l, i) => (
-                          <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
                             {l}
                           </div>
                         ))}
@@ -2727,8 +2885,10 @@ export default function Page() {
               <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 300, flex: "1 1 auto", minHeight: 0, overflow: "hidden" }}>
                 {game.log.slice(0, 9).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
+                  // Long lines wrap onto a second line instead of being cut
+                  // with "…" — the newest line must be fully readable.
                   return (
-                    <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    <div key={`${i}-${l}`} className="log-line" style={{ fontSize: 13, lineHeight: 1.6, color: i === 0 ? "#f6c90e" : "#9a9ab8", fontWeight: i === 0 ? 800 : 400, opacity: [1, 0.75, 0.55, 0.4, 0.28, 0.18, 0.12, 0.08, 0.05][i] ?? 0.05, whiteSpace: "normal", overflowWrap: "break-word", overflow: "visible" }}>
                       <span style={{ display: "inline-block", width: 7, height: 7, borderRadius: "50%", background: dotPlayer ? dotPlayer.color : "#6f78a8", marginRight: 6, verticalAlign: "middle" }} />
                       {coloredLog(l)}
                     </div>
@@ -2741,11 +2901,11 @@ export default function Page() {
               <>
                 <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.22)", zIndex: 24, pointerEvents: "none" }} />
                 <div className="deed-card-pop" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", ...deedPosition(selTile.id), background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 12, color: "#eef1f8", zIndex: 25, boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
-                  <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "10px 8px", textAlign: "center", borderRadius: "12px 12px 0 0" }}>
+                  <div style={{ background: selTile.group !== undefined ? GROUPS[selTile.group].color : "#23234d", color: "#fff", padding: "8px 6px", textAlign: "center", borderRadius: "12px 12px 0 0" }}>
                     <div style={{ fontSize: 10, letterSpacing: 2 }}>{selTile.sub ?? selTile.kind.toUpperCase()}</div>
-                    <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{selTile.name}</div>
+                    <div style={{ fontSize: 15, fontWeight: 800, lineHeight: 1.15, overflowWrap: "break-word" }}>{selTile.name}</div>
                   </div>
-                  <div style={{ padding: 10, fontSize: 12.5, overflowWrap: "break-word" }}>
+                  <div style={{ padding: 8, fontSize: 12, overflowWrap: "break-word" }}>
                     {selTile.price !== undefined && <div style={{ display: "flex", justifyContent: "space-between" }}><span>Price</span><b>{fmt(selTile.price)}</b></div>}
                     <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>Owner</span><b>{selState.owner === null ? "Bank" : game.players[selState.owner].name}</b></div>
                     {selTile.kind === "place" && game.boardMap === "all" && ALL_CITY_DIVISION[selTile.name] && (
@@ -2753,20 +2913,36 @@ export default function Page() {
                     )}
                     {selState.mortgaged && <div style={{ color: "#EF4444", fontWeight: 700, marginTop: 4 }}>Mortgaged — no rent collected</div>}
                     {selTile.kind === "place" && selTile.rentLevels && (
-                      <div style={{ marginTop: 10 }}>
-                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Rent</div>
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
                         {[["No buildings", 0], ["1 house", 1], ["2 houses", 2], ["3 houses", 3], ["4 houses", 4], ["Hotel", 5]].map(([label, lvl]) => (
-                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "2px 6px", borderRadius: 4 }}>
+                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", background: selState.houses === lvl ? "#2a2a55" : "transparent", padding: "1px 4px", borderRadius: 4 }}>
                             <span>{label}</span><b>{fmt(selTile.rentLevels![lvl as number])}</b>
                           </div>
                         ))}
-                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}><span>House cost</span><b>{fmt(selTile.houseCost ?? 0)}</b></div>
                         <div style={{ display: "flex", justifyContent: "space-between" }}><span>Hotel cost</span><b>{fmt(selTile.houseCost ?? 0)} + 4 houses</b></div>
                         <div style={{ display: "flex", justifyContent: "space-between" }}><span>Mortgage value</span><b>{fmt(Math.floor((selTile.price ?? 0) / 2))}</b></div>
                       </div>
                     )}
-                    {selTile.kind === "transport" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>Rent: ৳25 with 1 transport, ৳50 with 2, ৳100 with 3, ৳200 with all 4.</div>}
-                    {selTile.kind === "utility" && <div style={{ marginTop: 10, lineHeight: 1.6, color: "#c6cfe6" }}>If one company is owned, get ৳4 × [dice]. If two companies are owned, get ৳10 × [dice].</div>}
+                    {/* Compact rent tables (the old sentences wrapped to 4 lines in a 140px card). */}
+                    {selTile.kind === "transport" && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
+                        {[["1 transport", 25], ["2 transports", 50], ["3 transports", 100], ["4 transports", 200]].map(([label, amount]) => (
+                          <div key={label as string} style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}>
+                            <span>{label}</span><b>{fmt(amount as number)}</b>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {selTile.kind === "utility" && (
+                      <div style={{ marginTop: 8 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 3 }}>Rent</div>
+                        <div style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}><span>1 company</span><b>৳4 × dice</b></div>
+                        <div style={{ display: "flex", justifyContent: "space-between", padding: "1px 4px" }}><span>2 companies</span><b>৳10 × dice</b></div>
+                      </div>
+                    )}
                     {selState.owner === 0 && humanTurn && (
                       <div style={{ marginTop: 14 }}>
                         {selTile.kind === "place" && (
@@ -2875,7 +3051,7 @@ export default function Page() {
           <div style={{ background: "#23234d", borderRadius: 10, padding: 12 }}>
             <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa" }}>Trades</span>
-              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 700, fontSize: 13 }}>＋ Create</button>
+              <button onClick={() => { const firstBot = game.players.find((p) => p.isBot && !p.bankrupt); if (firstBot) setTradeTo(firstBot.id); setNegotiating(null); setTradeOpen(true); setTradeResult(null); }} style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff", fontWeight: 700, fontSize: 13 }}>＋ Create</button>
             </div>
             {pending?.type === "tradeOffer" ? (
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 2px", borderBottom: "1px solid #2a2a50", marginTop: 6 }}>
@@ -2970,8 +3146,12 @@ export default function Page() {
           game={game}
           auction={pending}
           isMyTurn={pending.current === 0}
-          onBid={(a) => { playSound("click"); auctionAct(a); }}
+          onBid={(a) => { playSound("click"); auctionAct(a, 0); }}
           onTimeout={auctionTimeout}
+          // The ✕ closes the auction early with the highest bid so far (or
+          // no sale when nobody bid) — the player is never trapped behind
+          // the modal, and it never blocks "New Game".
+          onClose={auctionTimeout}
         />
       )}
 
@@ -3064,7 +3244,7 @@ export default function Page() {
               onClick={sendTradeOffer}
               style={btnPurple}
             >{negotiating ? "✈ Send counter-offer" : "✈ Send trade"}</button>
-            <button onClick={() => setTradeOpen(false)} style={btnGhost}>Close</button>
+            <button onClick={() => { setTradeOpen(false); setNegotiating(null); }} style={btnGhost}>Close</button>
           </div>
         </TradeModal>
       )}
@@ -3157,21 +3337,30 @@ const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, b
 /** Auction modal (Richup): bid history newest-first, a green progress bar,
     and a "Sold in N… 🔨" countdown that resets on every bid. The parent
     restarts the countdown whenever the history grows (i.e. on a new bid). */
-function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout }: {
+function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
   game: GameState;
   auction: { tile: number; bid: number; bidder: number | null; passed: number[]; current: number; history: { bidder: number; amount: number }[] };
   isMyTurn: boolean;
   onBid: (a: "bid2" | "bid10" | "bid100" | "pass") => void;
   onTimeout: () => void;
+  onClose?: () => void;
 }) {
   const [left, setLeft] = useState(AUCTION_COUNTDOWN);
   const lastHistory = auction.history.length;
   useEffect(() => { setLeft(AUCTION_COUNTDOWN); }, [lastHistory]);
+  // ROOT CAUSE of the frozen "Sold in N… 🔨" countdown (verified: it ticked
+  // ~1/min and froze): this effect depended on `onTimeout`, which is a new
+  // function identity on every parent render — and the parent re-renders
+  // every second (the turn clock's setTurnLeft). Each re-render cleared the
+  // 1s timer before it could fire. Keep the latest callback in a ref and
+  // depend only on `left`, so the countdown ticks every real second.
+  const onTimeoutRef = useRef(onTimeout);
+  onTimeoutRef.current = onTimeout;
   useEffect(() => {
-    if (left <= 0) { onTimeout(); return; }
+    if (left <= 0) { onTimeoutRef.current(); return; }
     const t = setTimeout(() => setLeft((v) => v - 1), 1000);
     return () => clearTimeout(t);
-  }, [left, onTimeout]);
+  }, [left]);
   const myMoney = game.players[0].money;
   const bids: { inc: 2 | 10 | 100; label: string }[] = [
     { inc: 2, label: "+৳2" },
@@ -3179,7 +3368,7 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout }: {
     { inc: 100, label: "+৳100" },
   ];
   return (
-    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`}>
+    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`} onClose={onClose}>
       <p style={{ fontSize: 15, textAlign: "center" }}>
         Current bid: <b style={{ color: "#f6c90e" }}>{fmt(auction.bid)}</b>
         {auction.bidder !== null ? ` by ${game.players[auction.bidder].name}` : " (no bids yet)"}
