@@ -680,6 +680,10 @@ export default function Page() {
   const [mapModal, setMapModal] = useState(false);
   const [showRooms, setShowRooms] = useState(false);
   const [bankruptConfirm, setBankruptConfirm] = useState<null | "voluntary" | "pay">(null);
+  // Payment due modal dismissed with the X / Escape — the player can
+  // still reach the board to sell/mortgage, and a "Payment due" button
+  // under the dice reopens it while the debt is outstanding.
+  const [payDismissed, setPayDismissed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingTip, setLoadingTip] = useState(0);
   const [selectedTile, setSelectedTile] = useState<number | null>(null);
@@ -977,7 +981,12 @@ export default function Page() {
     setSelectedTile(null);
     setTradeOpen(false);
     setTradeResult(null);
-    setDisplayPos({});
+    // Seed the displayed positions at the real starting positions (all
+    // players start on tile 0). The token stepper only hops when the
+    // displayed position differs from the real one — an empty displayPos
+    // made the render fall back to p.pos, so the token TELEPORTED to its
+    // destination instead of hopping tile by tile.
+    setDisplayPos(Object.fromEntries(players.map((p) => [p.id, p.pos])));
     // Fresh 3:00 turn clock for the first player.
     prevTurnRef.current = -1;
     turnDeadlineRef.current = Date.now() + 180000;
@@ -1984,6 +1993,15 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // hopPending: a token is still hopping tile by tile when any player's
+  // DISPLAYED position differs from its real position. Landing modals
+  // (card / pay) wait for this, so no modal can cut the hop short
+  // mid-journey. It can never get stuck: every position change is
+  // followed by a seq bump, and the stepper runs on every seq change.
+  // (Declared up here, before the effects, because the Escape effect
+  // below uses it.)
+  const hopPending = !!game && game.players.some((p) => (displayPos[p.id] ?? p.pos) !== p.pos);
+
   // Surprise/Treasure card banner: Richup shows it on the side of the board and
   // it stays until the player closes it with the X. Bot-drawn cards auto-dismiss
   // after ~3s instead (a bot's card lingering over the board blocked the view).
@@ -2004,6 +2022,29 @@ export default function Page() {
     const t = setTimeout(() => setCardBanner(null), 3000);
     return () => clearTimeout(t);
   }, [cardBanner]);
+
+  // Track WHICH Payment due is showing, so a dismissal is only reset
+  // when a GENUINELY NEW debt arrives — selling/mortgaging (which
+  // changes the game state) must not reopen a dismissed modal.
+  const payKey = game?.pending?.type === "pay" ? `${game.pending.amount}|${game.pending.reason}|${game.pending.to}` : null;
+  useEffect(() => {
+    if (payKey !== null) setPayDismissed(false);
+  }, [payKey]);
+
+  // Escape closes the topmost dismissible layer first: the bankruptcy
+  // confirmation, then the Payment due modal (reopenable from the
+  // centre button — the hopPending check stops Escape dismissing a
+  // modal that hasn't appeared yet), then the floating deed card.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (bankruptConfirm !== null) { setBankruptConfirm(null); return; }
+      if (game && game.pending?.type === "pay" && !hopPending && !game.players[game.turn].isBot && !payDismissed) { setPayDismissed(true); return; }
+      if (selectedTile !== null) setSelectedTile(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [bankruptConfirm, game, hopPending, payDismissed, selectedTile]);
 
   // Tokens (guti): hop tile-by-tile (~220ms per tile) toward each player's
   // real position, one small bounce per tile — never teleport. Long jumps
@@ -2243,11 +2284,29 @@ export default function Page() {
                 side === "left" ? { left: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
                 side === "right" ? { right: 0, top: "33.333%", bottom: "33.333%", width: "25%", borderRadius: 999 } :
                 tile.kind === "vacation" ? { bottom: 0, left: "33.333%", right: "33.333%", height: "25%", borderRadius: 999 } : {};
-              // Token sizing: shrink when a tile is shared so every token
-              // fits INSIDE the box (a 2x2 grid for 4 players on START).
-              const tokSize = tokens.length === 1 ? 4.42 : tokens.length === 2 ? 4.0 : 3.6;
-              const tokCols = tokens.length === 1 ? 1 : 2;
-              const tokWrapW = tokCols * tokSize + (tokCols - 1) * 0.3;
+              // Token sizing + placement (Rebuild 10): tokens are SMALLER
+              // than before (3.0/2.6/2.3cqw on a ~9.09cqw tile) and each
+              // token sits in its OWN corner of the tile — never centred
+              // on the name, never overlapping another token. The corners
+              // are ordered inner-first (toward the board centre), so the
+              // first token lands on the inner corner and extra tokens
+              // spread to the other corners. The hop animation and the
+              // upright eyes are unchanged: each token is its own
+              // absolutely-positioned span, and the bounce transform runs
+              // on the span itself (it does not use transform for
+              // positioning, so the hop still works).
+              const tokSize = tokens.length === 1 ? 3.0 : tokens.length === 2 ? 2.6 : 2.3;
+              const CORNER_OFF = "0.35cqw";
+              const tokCorners: React.CSSProperties[] =
+                side === "top" ? [{ left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
+                side === "bottom" ? [{ left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }] :
+                side === "left" ? [{ right: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }] :
+                side === "right" ? [{ left: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
+                // Corner tiles: the inner corner (toward the board centre) first.
+                tile.id === 0 ? [{ right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }] :
+                tile.id === 10 ? [{ left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }] :
+                tile.id === 20 ? [{ left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }] :
+                [{ right: CORNER_OFF, top: CORNER_OFF }, { left: CORNER_OFF, top: CORNER_OFF }, { right: CORNER_OFF, bottom: CORNER_OFF }, { left: CORNER_OFF, bottom: CORNER_OFF }];
               // Player highlights — rings/glows only, never a solid fill:
               // click an avatar -> ring the tile that player stands on (their
               // colour); hover a player row -> glow every tile they own.
@@ -2283,12 +2342,15 @@ export default function Page() {
               // (Richup's Earnings Tax layout), so it gets no outer-edge
               // pill; Luxury Tax keeps its "75$" pill.
               const pillValue = tile.price !== undefined ? fmt(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? null : fmt(75)) : null;
-              // Richup puts the price pill on the OUTER edge, CENTRED along it:
-              // top-middle for the top row, middle-bottom for the bottom row.
+              // The price pill sits on the INNER edge, CENTRED along it
+              // (middle-bottom for the top row, top-middle for the bottom
+              // row) — the OWNER pill owns the outer edge, and the two
+              // must not overlap: the old outer-edge price pill painted
+              // over the owner pill (zIndex 3 over 1) and hid it.
               // (The vertical pill is positioned separately below.)
               const pillStyle: React.CSSProperties =
-                side === "top" ? { top: "0.46cqw", left: "50%", transform: "translateX(-50%)" } :
-                { bottom: "0.46cqw", left: "50%", transform: "translateX(-50%)" };
+                side === "top" ? { bottom: "0.46cqw", left: "50%", transform: "translateX(-50%)" } :
+                { top: "0.46cqw", left: "50%", transform: "translateX(-50%)" };
               // The name must clear the 25% outer bar (~2.2cqw) on the outer edge
               // and keep clear of the inner edge (~2.0cqw). The old 5.85cqw
               // padding squeezed the name area to nothing on a 54px tile.
@@ -2340,7 +2402,7 @@ export default function Page() {
                   )}
                   {tile.kind === "vacation" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2 }}>
-                      <TileIcon glow="rgba(34, 197, 94, 0.35)" size="5.5cqw"><PalmGlyph size="5.5cqw" /></TileIcon>
+                      <TileIcon size="5.5cqw"><PalmGlyph size="5.5cqw" /></TileIcon>
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#fff" }}>Vacation</div>
                       {game.vacationCashOn && <div style={{ fontSize: "1.32cqw", fontWeight: 700, color: "#4ade80" }}>{fmt(game.vacationPot)} on hold</div>}
                     </div>
@@ -2444,7 +2506,7 @@ export default function Page() {
                     <div style={{ position: "absolute", zIndex: 2, width: 3, top: "12%", bottom: "45%", background: group.color, borderRadius: 2, ...(side === "left" ? { right: "0.7cqw" } : { left: "0.7cqw" }) }} />
                   )}
                   {pillValue !== null && side !== "corner" && !isVertical && (
-                    <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.62cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 1.03cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
+                    <div style={{ position: "absolute", zIndex: 3, background: "#3a3a5e", color: "#fff", fontSize: "1.62cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 0.7cqw", whiteSpace: "nowrap", ...pillStyle }}>{pillValue}</div>
                   )}
                   {/* Vertical tiles: the price as a VERTICAL pill along the
                       OUTER edge (Richup does this — "140$" / "180$" run
@@ -2459,28 +2521,31 @@ export default function Page() {
                       vertical pill sits at the top of the outer edge, clear
                       of the label (middle band) and of the houses (bottom of
                       the owner pill). */}
+                  {/* Vertical price pill: kept on the outer edge but SHRUNK
+                      to the top third only (33% tall, smaller font), so it
+                      no longer overlaps the owner pill below it — the old
+                      50%-tall pill covered the owner pill's middle third. */}
                   {pillValue !== null && side !== "corner" && isVertical && (
-                    <div style={{ position: "absolute", zIndex: 3, top: "0.46cqw", height: "50%", width: "2.4cqw", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", ...(side === "left" ? { left: "0.30cqw" } : { right: "0.30cqw" }) }}>
-                      <div style={{ transform: `rotate(${side === "left" ? 90 : -90}deg)`, background: "#3a3a5e", color: "#fff", fontSize: "1.3cqw", fontWeight: 700, borderRadius: 999, padding: "0.15cqw 0.9cqw", whiteSpace: "nowrap", lineHeight: 1.4 }}>{pillValue}</div>
+                    <div style={{ position: "absolute", zIndex: 3, top: "0.46cqw", height: "33%", width: "2.4cqw", display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", ...(side === "left" ? { left: "0.30cqw" } : { right: "0.30cqw" }) }}>
+                      <div style={{ transform: `rotate(${side === "left" ? 90 : -90}deg)`, background: "#3a3a5e", color: "#fff", fontSize: "1.05cqw", fontWeight: 700, borderRadius: 999, padding: "0.12cqw 0.6cqw", whiteSpace: "nowrap", lineHeight: 1.4 }}>{pillValue}</div>
                     </div>
                   )}
                   {st.mortgaged && (
                     <div title="Mortgaged — no rent is collected on this tile" style={{ position: "absolute", top: "0.30cqw", right: "0.30cqw", zIndex: 7, background: "#f5c518", color: "#111", borderRadius: 999, width: "2.52cqw", height: "2.52cqw", minWidth: 14, minHeight: 14, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "1.47cqw", fontWeight: 900, lineHeight: 1, boxShadow: "0 0 0 1px rgba(0,0,0,0.45)" }}>▼</div>
                   )}
-                  {tokens.length > 0 && (
-                    <div style={{ position: "absolute", top: "50%", left: "50%", transform: "translate(-50%, -50%)", zIndex: 6, display: "flex", justifyContent: "center", gap: "0.30cqw", flexWrap: "wrap", width: `${tokWrapW}cqw` }}>
-                      {/* The hop replays on every tile: the key includes the
-                          token's displayed tile, so each step mounts a fresh
-                          span and the bounce animation runs again. The token
-                          itself is never rotated — its eyes always face
-                          forward, even on vertical-column tiles. */}
-                      {tokens.map((p) => (
-                        <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ display: "inline-flex" }}>
-                          <FaceToken color={p.color} size={`${tokSize}cqw`} name={p.name} />
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  {/* Tokens, one per corner (inner corner first): each
+                      token is its own absolutely-positioned span, so
+                      tokens never cover the tile name and never overlap
+                      each other. The hop replays on every tile: the key
+                      includes the token's displayed tile, so each step
+                      mounts a fresh span and the bounce animation runs
+                      again. The token itself is never rotated — its eyes
+                      always face forward, even on vertical-column tiles. */}
+                  {tokens.map((p, i) => (
+                    <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ position: "absolute", zIndex: 6, display: "inline-flex", ...tokCorners[i % tokCorners.length] }}>
+                      <FaceToken color={p.color} size={`${tokSize}cqw`} name={p.name} />
+                    </span>
+                  ))}
                 </div>
               );
             })}
@@ -2619,18 +2684,18 @@ export default function Page() {
   if (!game) {
     const locked = !joined;
     return (
-      <div style={{ minHeight: "100vh", background: "#0a0a1a", padding: "10px 12px 24px" }}>
+      <div style={{ height: "100vh", overflow: "hidden", background: "#0a0a1a", padding: "10px 12px 24px" }}>
         <style>{`
-          .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 16px; align-items: start; max-width: 1900px; margin: 0 auto; padding: 0 6px; }
-          .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; }
-          .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
-          .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; }
+          .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 16px; align-items: stretch; max-width: 1900px; margin: 0 auto; padding: 0 6px; height: 100%; }
+          .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; min-height: 0; overflow-y: auto; }
+          .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; min-height: 0; overflow-y: auto; }
+          .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; min-height: 0; overflow-y: auto; }
           .board { display: grid; grid-template-columns: 78px repeat(9, minmax(0, 1fr)) 78px; grid-template-rows: 78px repeat(9, minmax(0, 1fr)) 78px; gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
           .board-centre > div { flex-shrink: 0; }
           .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
-          .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
+          .tile { background: #2b2b57; color: #fff; border-radius: 0; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
           @media (max-width: 1100px) {
-            .rich-layout { grid-template-columns: 1fr; }
+            .rich-layout { grid-template-columns: 1fr; overflow-y: auto; }
             .rich-centre { order: 1; width: 100%; }
             .rich-right { order: 2; width: 100%; }
             .rich-left { order: 3; width: 100%; }
@@ -2953,7 +3018,7 @@ export default function Page() {
            the log takes the leftover height and is always fully visible. */
         .board-centre > div { flex-shrink: 0; }
         .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
-        .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
+        .tile { background: #2b2b57; color: #fff; border-radius: 0; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
         @media (max-width: 1100px) {
           .rich-layout { grid-template-columns: 1fr; }
           .rich-centre { order: 1; width: 100%; }
@@ -3052,6 +3117,15 @@ export default function Page() {
                 <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
+              {/* Payment due, dismissed with the X / Escape: a persistent
+                  button under the dice reopens the modal while the debt
+                  is outstanding, so dismissing it never strands the
+                  player — they can sell/mortgage first, then pay. */}
+              {game.winner === null && pending?.type === "pay" && payDismissed && !game.players[game.turn].isBot && (
+                <button onClick={() => setPayDismissed(false)} style={{ marginTop: 6, minWidth: 150, padding: "12px 20px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#e05252", color: "#fff" }}>
+                  ⚠ Payment due: Pay {fmt(pending.amount)}
+                </button>
+              )}
               {/* Buy under the dice (Richup): after landing on an unowned property the
                   human buys from here — purple "Buy for X$", plus a grey "Auction"
                   button when auctions are on (End Turn stays hidden until the
@@ -3345,7 +3419,7 @@ export default function Page() {
 
       {/* Bankruptcy confirm — Richup: "File your bankruptcy" */}
       {bankruptConfirm !== null && (
-        <Modal title="File your bankruptcy" onClose={() => setBankruptConfirm(null)}>
+        <Modal title="File your bankruptcy" onClose={() => setBankruptConfirm(null)} zIndex={60}>
           <p style={{ fontSize: 15, lineHeight: 1.6 }}>Are you sure you want to bankrupt? You will lose all your money and purchased properties! This cannot be undone.</p>
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
             <button onClick={confirmBankruptcy} style={{ ...btnPurple, background: "#e05252", flex: 1 }}>Bankrupt</button>
@@ -3354,8 +3428,9 @@ export default function Page() {
         </Modal>
       )}
 
-      {/* Card modal */}
-      {pending?.type === "card" && (
+      {/* Card modal — waits for the token hop to finish (hopPending), so
+          the card never pops up mid-journey and cuts the hop short. */}
+      {pending?.type === "card" && !hopPending && (
         <Modal title={pending.deck === "treasure" ? "Treasure Card" : "Surprise Card"}>
           <div style={{ background: "#23234d", color: "#fff", borderRadius: 10, padding: 18, textAlign: "center", border: `3px solid ${pending.deck === "treasure" ? "#f5b942" : "#ff5fa2"}` }}>
             <div style={{ fontSize: 18, fontWeight: 800 }}>{pending.card.title}</div>
@@ -3365,12 +3440,55 @@ export default function Page() {
         </Modal>
       )}
 
-      {/* Pay modal */}
-      {pending?.type === "pay" && !game.players[game.turn].isBot && (
-        <Modal title="Payment due">
+      {/* Pay modal — NON-BLOCKING (no full-screen backdrop trap): the
+          backdrop lets clicks through, so the board and the property
+          list stay clickable while it is open, AND Sell/Mortgage
+          controls are built in, so the money can be raised without
+          leaving the modal. It waits for the token hop to finish
+          (hopPending) and can be dismissed with the X / Escape — a
+          "Payment due" button under the dice reopens it while the
+          debt is outstanding. The old modal had no X, Escape did
+          nothing, and its backdrop blocked every click, forcing
+          bankruptcy even when the player owned enough to pay. */}
+      {pending?.type === "pay" && !game.players[game.turn].isBot && !hopPending && !payDismissed && (
+        <Modal title="Payment due" onClose={() => setPayDismissed(true)} nonBlocking>
           <p style={{ fontSize: 15 }}>You owe <b>{fmt(pending.amount)}</b> ({pending.reason}){pending.to !== null ? ` to ${game.players[pending.to].name}` : " to the bank"}.</p>
-          <p style={{ color: "#9a9ab8", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Sell buildings or mortgage properties from the deed panel (click a tile on the board) to raise the money, then come back and pay.</p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <p style={{ color: "#9a9ab8", fontSize: 13 }}>You have {fmt(game.players[game.turn].money)}. Raise the money below, or from the deed panel (click a tile on the board — the board stays clickable behind this modal), then come back and pay.</p>
+          {/* Raise money without leaving the modal: sell houses, mortgage
+              or sell properties. Each action updates the game at once, so
+              the Pay button below enables as soon as you can afford it.
+              The same rules as the deed panel apply (even-build sell
+              order, mortgage only when the room setting is on, no selling
+              a mortgaged property or one with houses). */}
+          {(() => {
+            const mine = game.board
+              .filter((t) => (t.kind === "place" || t.kind === "transport" || t.kind === "utility") && game.tiles[t.id].owner === game.turn)
+              .map((t) => ({ t, s: game.tiles[t.id] }));
+            if (mine.length === 0) return null;
+            return (
+              <div style={{ marginTop: 12, maxHeight: 180, overflowY: "auto", borderTop: "1px solid #2c2c5e", paddingTop: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: "#9a9ab8", marginBottom: 8 }}>Raise money from your properties</div>
+                {mine.map(({ t, s }) => {
+                  const canSellHouse = s.houses > 0 && (!game.evenBuildOn || t.group === undefined || Math.max(...groupTiles(game, t.group).map((id) => game.tiles[id].houses)) === s.houses);
+                  return (
+                    <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid #23234d" }}>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayTileName(t.name)}{s.houses > 0 ? ` (${s.houses} ${s.houses === 5 ? "hotel" : s.houses === 1 ? "house" : "houses"})` : ""}{s.mortgaged ? " — mortgaged" : ""}</span>
+                      {s.houses > 0 && (
+                        <button onClick={() => sellHouse(t.id)} disabled={!canSellHouse} title={canSellHouse ? `Sell a house for ${fmt(Math.floor((t.houseCost ?? 0) / 2))}` : "Even build: sell from the property with the most houses first"} style={{ ...btnPurple, padding: "6px 10px", fontSize: 12, flexShrink: 0 }}>− House (+{fmt(Math.floor((t.houseCost ?? 0) / 2))})</button>
+                      )}
+                      {s.houses === 0 && !s.mortgaged && game.mortgageOn && (
+                        <button onClick={() => toggleMortgage(t.id)} title={`Mortgage for ${fmt(Math.floor((t.price ?? 0) / 2))}`} style={{ ...btnPurple, padding: "6px 10px", fontSize: 12, flexShrink: 0 }}>Mortgage (+{fmt(Math.floor((t.price ?? 0) / 2))})</button>
+                      )}
+                      {s.houses === 0 && !s.mortgaged && (
+                        <button onClick={() => sellProperty(t.id)} title={`Sell back to the bank for ${fmt(Math.floor((t.price ?? 0) / 2))}`} style={{ ...btnPurple, background: "#55556e", padding: "6px 10px", fontSize: 12, flexShrink: 0 }}>Sell (+{fmt(Math.floor((t.price ?? 0) / 2))})</button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
             <button onClick={payPending} disabled={game.players[game.turn].money < pending.amount} style={btnPurple}>Pay {fmt(pending.amount)}</button>
             <button onClick={() => setBankruptConfirm("pay")} style={btnGhost}>I cannot pay — declare bankruptcy</button>
           </div>
@@ -3678,10 +3796,17 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
   );
 }
 
-function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose?: () => void }) {
+// Modal props: zIndex (default 50) — the bankruptcy confirmation uses
+// 60 so it renders ABOVE the Payment due modal (both were zIndex 50, and
+// the later-in-DOM Pay modal painted on top of it, hiding its buttons).
+// nonBlocking — when true the backdrop lets clicks through (pointerEvents
+// "none") and only the panel itself catches them, so the board and the
+// property list stay clickable while the modal is open (the Payment due
+// modal used to trap the player into bankruptcy).
+function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
-      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 420, maxWidth: "94vw", position: "relative" }}>
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex, padding: 16, ...(nonBlocking ? { pointerEvents: "none" } : {}) }}>
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: 420, maxWidth: "94vw", position: "relative", ...(nonBlocking ? { pointerEvents: "auto" } : {}) }}>
         {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>}
         <h3 style={{ margin: "0 0 10px", color: "#fff", textAlign: "center" }}>{title}</h3>
         {children}
@@ -3895,10 +4020,13 @@ function ChestGlyph({ size }: { size: number | string }) {
 /** Richup's icon treatment: a large icon with a soft drop shadow and a radial
     highlight/glow behind it, filling its box. Wraps any tile icon (glyph,
     "?", "$", ⚡) — the glow colour matches the icon. */
-function TileIcon({ glow, size, children }: { glow: string; size: number | string; children: React.ReactNode }) {
+function TileIcon({ glow, size, children }: { glow?: string | null; size: number | string; children: React.ReactNode }) {
   return (
     <span style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center", width: size, height: size, flexShrink: 0 }}>
-      <span style={{ position: "absolute", inset: "-18%", borderRadius: "50%", background: `radial-gradient(circle, ${glow} 0%, transparent 70%)`, pointerEvents: "none" }} />
+      {/* The glow is optional: the Vacation palm is rendered WITHOUT it,
+          because the green glow circle extended below the palm and sat
+          behind the word "Vacation" like an odd blob. */}
+      {glow && <span style={{ position: "absolute", inset: "-18%", borderRadius: "50%", background: `radial-gradient(circle, ${glow} 0%, transparent 70%)`, pointerEvents: "none" }} />}
       <span style={{ position: "relative", display: "inline-flex", filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.55))" }}>{children}</span>
     </span>
   );
@@ -4008,16 +4136,21 @@ function Die({ value, rolling, variant, size = 140, spinsX, spinsY }: { value: n
   const totalY = end.y - start.y + 360 * (spinsY ?? (variant === 1 ? 0 : 1));
   return (
     <div style={{ width: size, height: size, perspective: "1000px", position: "relative" }}>
-      {/* Little shadow under the die: a soft dark ellipse, plainly visible
-          (the user asked for it to be unmistakable). It must read on the
-          dark board centre, so it is large and dark — a near-black core
-          fading out — and it animates in sync with the jump (dieShadow
-          keyframes): shrinking and fading slightly as the die rises, growing
-          back and darkening as it lands. It stays as a soft resting shadow
-          under a settled die. */}
+      {/* Shadow under the die, PLAINLY visible: the old near-black ellipse
+          was invisible on the near-black board centre (#0d0d24) — black
+          on near-black — and only ~11px of it stuck out below the die.
+          Now a soft LIGHT pool (a faint lavender glow) sits under each
+          die first, and the dark shadow sits on top of it, bigger and
+          darker, extending further below the die — so the dark ellipse
+          reads against the light pool. The pool is static; the shadow
+          animates in sync with the jump (dieShadow keyframes) and stays
+          as a soft resting shadow under a settled die. */}
+      <div
+        style={{ position: "absolute", left: "50%", bottom: -size * 0.18, width: size * 1.30, height: size * 0.38, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(150,165,255,0.30) 0%, rgba(150,165,255,0.12) 50%, rgba(150,165,255,0) 75%)", transform: "translateX(-50%)" }}
+      />
       <div
         className={rolling ? "die-shadow" : undefined}
-        style={{ position: "absolute", left: "50%", bottom: -size * 0.08, width: size * 0.92, height: size * 0.13, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.6) 55%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
+        style={{ position: "absolute", left: "50%", bottom: -size * 0.16, width: size * 1.05, height: size * 0.22, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.75) 50%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
       />
       <div
         className={rolling ? (variant === 1 ? "die-flip1" : "die-flip2") : undefined}
