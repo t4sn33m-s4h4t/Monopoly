@@ -13,10 +13,10 @@ a { color: #7c5cff; }
 ::-webkit-scrollbar-thumb { background: #3a3a6e; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* Real 3D dice: the cubes tumble chaotically for ~2s — several full turns
-   (amounts come from --sx/--sy/--tx/--ty set on the cube, randomised per
-   roll) with hops in the air and a small bounce on landing, easing out to
-   land exactly on the rolled face. Die 1 tumbles mostly on X, die 2 on Y. */
+/* Real 3D dice: the cubes flip exactly once over ~2s — one full turn per
+   die (amounts come from --sx/--sy/--tx/--ty set on the cube) with hops in
+   the air and a small bounce on landing, easing out to land exactly on the
+   rolled face. Die 1 flips mostly on X, die 2 on Y. */
 @keyframes dieFlip1 {
   0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
   13% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.24)) rotateY(calc(var(--sy) + var(--ty) * 0.28)) translateY(-22px); }
@@ -43,20 +43,36 @@ a { color: #7c5cff; }
 }
 .die-flip1 { animation: dieFlip1 2s cubic-bezier(.2,.55,.25,1) both; }
 .die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
-/* Ground shadow under a die: shrinks and fades while the die is in the air. */
+/* Ground shadow under a die: shrinks and fades slightly while the die is in
+   the air, grows back and darkens as it lands — synced to the dieFlip hop
+   peaks (13/27/42/56/70/82/91/96%). The resting opacity stays high (0.9)
+   so the little shadow is plainly visible under every die, rolling or
+   settled, on the dark board centre. */
 @keyframes dieShadow {
-  0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.55; }
-  15% { transform: translateX(-50%) scale(0.7); opacity: 0.26; }
-  30% { transform: translateX(-50%) scale(0.88); opacity: 0.42; }
-  45% { transform: translateX(-50%) scale(0.74); opacity: 0.3; }
-  60% { transform: translateX(-50%) scale(0.9); opacity: 0.44; }
-  75% { transform: translateX(-50%) scale(0.8); opacity: 0.34; }
-  90% { transform: translateX(-50%) scale(0.96); opacity: 0.5; }
+  0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.9; }
+  13% { transform: translateX(-50%) scale(0.72); opacity: 0.5; }
+  27% { transform: translateX(-50%) scale(0.9); opacity: 0.75; }
+  42% { transform: translateX(-50%) scale(0.76); opacity: 0.55; }
+  56% { transform: translateX(-50%) scale(0.92); opacity: 0.78; }
+  70% { transform: translateX(-50%) scale(0.82); opacity: 0.62; }
+  82% { transform: translateX(-50%) scale(0.96); opacity: 0.85; }
+  91% { transform: translateX(-50%) scale(0.86); opacity: 0.68; }
+  96% { transform: translateX(-50%) scale(1); opacity: 0.9; }
 }
 .die-shadow { animation: dieShadow 2s cubic-bezier(.2,.55,.25,1) both; }
-/* Token (guti) hop: the token jumps up and lands with a tiny squash every
-   time it steps onto a new tile — the animation replays per tile because
-   each step mounts a fresh .token-hop span. */
+/* Focus effect while the dice roll (Richup): the city tiles blur and dim
+   slightly while the big dice tumble in the centre, then sharpen again
+   when the dice settle — the blur hits the tile layer only, never the
+   centre dice, buttons or log. */
+.tile { transition: filter 0.35s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
+.board-rolling .tile { filter: blur(2px) brightness(0.85); }
+/* Hover highlight (Richup): the hovered tile's background turns clearly
+   lighter/brighter than its neighbours, with a soft glow — a smooth
+   ~150ms transition, no layout change, and it clears the moment the mouse
+   leaves. Background + shadow only, so the name, price pill and tokens
+   are never covered. */
+.tile:hover { background-color: #41417a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 0 20px rgba(124, 92, 255, 0.35); z-index: 3; }
+.board-rolling .tile:hover { filter: blur(2px) brightness(1.05); }
 @keyframes tokenHop {
   0% { transform: translateY(-45%) scale(1.12); }
   55% { transform: translateY(4%) scale(0.94, 1.06); }
@@ -78,8 +94,8 @@ a { color: #7c5cff; }
   100% { opacity: 0; transform: translateY(-14px); }
 }
 @keyframes tileGlow {
-  0% { box-shadow: 0 0 0 0 rgba(168, 255, 62, 0.9), 0 0 18px 4px rgba(168, 255, 62, 0.55); }
-  100% { box-shadow: 0 0 0 0 rgba(168, 255, 62, 0), 0 0 0 0 rgba(168, 255, 62, 0); }
+  0% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 16px 3px rgba(255, 255, 255, 0.35); }
+  100% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0), 0 0 0 0 rgba(255, 255, 255, 0); }
 }
 @keyframes logIn {
   from { opacity: 0; transform: translateY(-2px); }
@@ -93,8 +109,7 @@ a { color: #7c5cff; }
 .die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
 .modal-pop { animation: popIn 0.14s ease-out; }
 .house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
-.tile-glow { animation: tileGlow 2s ease-out forwards; background-color: #a8ff3e !important; }
-.tile-glow-soft { box-shadow: 0 0 14px 3px rgba(168, 255, 62, 0.55); }
+.tile-glow { animation: tileGlow 2s ease-out forwards; }
 .log-line { animation: logIn 0.25s ease-out; }
 .delta-float { animation: deltaFade 2s ease-out forwards; }
 .toast-in { animation: toastIn 0.2s ease-out; }

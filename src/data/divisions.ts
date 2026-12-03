@@ -303,11 +303,11 @@ export function buildBoard(div: Division): Tile[] {
     const preset = byPos.get(i);
     if (preset) { tiles.push(preset); continue; }
     switch (i) {
-      case 0: tiles.push({ id: 0, kind: "go", name: "START", sub: "Collect ৳200" }); break;
+      case 0: tiles.push({ id: 0, kind: "go", name: "START", sub: "Collect 200$" }); break;
       case 2: case 17: case 33: tiles.push({ id: i, kind: "treasure", name: "Treasure", sub: "Draw a card" }); break;
       case 7: case 22: case 36: tiles.push({ id: i, kind: "surprise", name: "Surprise", sub: "Draw a card" }); break;
-      case 4: tiles.push({ id: 4, kind: "tax", name: "Income Tax", sub: "Pay ৳200", taxAmount: 200 }); break;
-      case 38: tiles.push({ id: 38, kind: "tax", name: "Luxury Tax", sub: "Pay ৳100", taxAmount: 100 }); break;
+      case 4: tiles.push({ id: 4, kind: "tax", name: "Income Tax", sub: "Pay 10% of cash", taxAmount: 200 }); break;
+      case 38: tiles.push({ id: 38, kind: "tax", name: "Luxury Tax", sub: "Pay 75$", taxAmount: 100 }); break;
       case 10: tiles.push({ id: 10, kind: "jail", name: "Jail", sub: "Just Visiting" }); break;
       case 20: tiles.push({ id: 20, kind: "vacation", name: "Vacation", sub: "Free Parking" }); break;
       case 30: tiles.push({ id: 30, kind: "gotojail", name: "Go to Jail", sub: "Go directly to Jail" }); break;
