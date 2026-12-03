@@ -843,16 +843,22 @@ export default function Page() {
     setTimeout(() => setCopied(false), 2000);
   }
   /** Room-settings toggle row (lobby). `sub` is the one-line explanation under the label.
-      `locked` = the lobby isn't joined yet: tapping shows "To change settings, first join the game". */
+      `locked` = the lobby isn't joined yet: tapping shows "To change settings, first join the game".
+      A locked row must LOOK disabled (Rebuild 12): the old 0.65 opacity dim with a normal
+      clickable-looking toggle read as a broken toggle — the verifier clicked "Allow bots to
+      join" pre-join, saw nothing stick, and only realised after joining that the click had
+      been ignored by design. So locked rows are dimmer (0.55), the toggle gets a
+      not-allowed cursor with muted track/knob colours, and the settings heading carries a
+      persistent "join the game to change" note — the click still flashes the tip banner. */
   function toggleRow(label: React.ReactNode, value: boolean, set: (v: boolean) => void, sub?: string, locked?: boolean) {
     return (
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.65 : 1 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
         <span style={{ fontSize: 14, color: "#eef1f8" }}>
           {label}
           {sub && <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>{sub}</span>}
         </span>
-        <button onClick={() => { if (locked) { flashSettingsTip(); return; } set(!value); }} aria-label={typeof label === "string" ? label : "Room setting"} style={{ width: 48, height: 26, borderRadius: 999, border: "none", background: value ? "#7c5cff" : "#55556e", position: "relative", flexShrink: 0 }}>
-          <span style={{ position: "absolute", top: 3, left: value ? 25 : 3, width: 20, height: 20, borderRadius: "50%", background: "#fff", transition: "left 0.15s ease" }} />
+        <button onClick={() => { if (locked) { flashSettingsTip(); return; } set(!value); }} aria-label={typeof label === "string" ? label : "Room setting"} aria-disabled={locked ? true : undefined} style={{ width: 48, height: 26, borderRadius: 999, border: "none", background: locked ? "#3f3f5e" : value ? "#7c5cff" : "#55556e", position: "relative", flexShrink: 0, cursor: locked ? "not-allowed" : "pointer" }}>
+          <span style={{ position: "absolute", top: 3, left: value ? 25 : 3, width: 20, height: 20, borderRadius: "50%", background: locked ? "#c9c9d8" : "#fff", transition: "left 0.15s ease" }} />
         </button>
       </div>
     );
@@ -2320,10 +2326,13 @@ export default function Page() {
               //    on special tiles — never the name or the price);
               //    vertical Treasure/Surprise have no price pill, so the
               //    4th slot is the free outer-top corner instead;
-              //  - corner tiles: centred content, so tokens are always
-              //    1.5cqw; START/Jail/Vacation start at the bottom
-              //    corners, Go to Jail at the top corners (its "Go to
-              //    jail" text sits at the bottom).
+              //  - corner tiles: centred content, so the free space is
+              //    BESIDE the icon, not the corners — bottom-corner slots
+              //    sat on the name (Rebuild 11 verification: Jail tokens
+              //    covered "I" in "In" and "n" in "Prison"; Vacation's
+              //    token covered the "V"). START and Go to Jail keep their
+              //    corner slots (verified clear); Jail and Vacation use
+              //    side slots beside the icon (see below).
               // Sizes: 1–2 tokens -> 2.0cqw, 3–4 tokens -> 1.5cqw
               // (edge tiles); corner tiles and horizontal Treasure/
               // Surprise always 1.5cqw. Two tokens never share a slot.
@@ -2340,10 +2349,49 @@ export default function Page() {
               const INSET = "1.2cqw"; // inner-top slot inset: clears the set-colour line
               let tokSlots: React.CSSProperties[];
               if (isCornerTile) {
-                // Go to Jail's text sits at the bottom, so its tokens start at the top.
-                tokSlots = tile.id === 30
-                  ? [{ left: OFF, top: OFF }, { right: OFF, top: OFF }, { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF }]
-                  : [{ left: OFF, bottom: OFF }, { right: OFF, bottom: OFF }, { left: OFF, top: OFF }, { right: OFF, top: OFF }];
+                // Corner slots, per tile (tile ≈ 9.09cqw; corner tokens
+                // always 1.5cqw). The free space is BESIDE the centred
+                // icon — the corners are NOT free: the bottom corners sit
+                // on the name, which is why Rebuild 11 failed here.
+                //  - START (id 0, verified PASS): "START" + arrows
+                //    centred — bottom corners first, top corners after.
+                //  - Jail (id 10): "Passing by" tops the tile (ends
+                //    ~2.1cqw), jail bars (4.5cqw, drawn x 2.86–6.24) sit
+                //    mid-tile, "In Prison" bottoms it (starts ~6.4cqw)
+                //    — tokens go left/right BESIDE the bars (top 2.6 /
+                //    4.4cqw): clear of the top text, the bars (1.0cqw
+                //    clear) and the bottom text (0.5cqw clear). They only
+                //    touch the bars' faint glow fringe, which is fine.
+                //  - Vacation (id 20): palm (5.5cqw, fronds drawn x
+                //    2.25–6.84, sand mound x 2.48+) tops the tile,
+                //    "Vacation" bottoms it (starts ~6.4cqw, ~5.5cqw with
+                //    the pot line) — tokens go left/right BESIDE the palm
+                //    (top 1.2 / 3.2cqw): clear of the fronds (0.40cqw),
+                //    the sand mound and the bottom text.
+                //  - Go to Jail (id 30): text sits at the bottom, so
+                //    tokens start at the top corners.
+                if (tile.id === 10) {
+                  tokSlots = [
+                    { left: OFF, top: "2.6cqw" }, { right: OFF, top: "2.6cqw" },
+                    { left: OFF, top: "4.4cqw" }, { right: OFF, top: "4.4cqw" },
+                  ];
+                } else if (tile.id === 20) {
+                  tokSlots = [
+                    { left: OFF, top: "1.2cqw" }, { right: OFF, top: "1.2cqw" },
+                    { left: OFF, top: "3.2cqw" }, { right: OFF, top: "3.2cqw" },
+                  ];
+                } else if (tile.id === 30) {
+                  tokSlots = [
+                    { left: OFF, top: OFF }, { right: OFF, top: OFF },
+                    { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                  ];
+                } else {
+                  // START (id 0)
+                  tokSlots = [
+                    { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
+                    { left: OFF, top: OFF }, { right: OFF, top: OFF },
+                  ];
+                }
               } else if (tile.kind === "tax" && (side === "top" || side === "bottom")) {
                 // Income Tax is the only horizontal tax tile (Luxury Tax is vertical).
                 tokSlots = [
@@ -2880,7 +2928,7 @@ export default function Page() {
                       {/* Decorative dice: same reserved box as the game centre
                           (90px settled dice in a 132px wrap) so the tilted
                           cubes never cover the Start Game button below. */}
-                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 150, alignItems: "center", justifyContent: "center" }}>
+                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 162, alignItems: "center", justifyContent: "center" }}>
                         <Die value={3} rolling={false} variant={1} size={90} />
                         <Die value={4} rolling={false} variant={2} size={90} />
                       </div>
@@ -2942,12 +2990,12 @@ export default function Page() {
             </div>
 
             <div>
-              <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginBottom: 8 }}>Game settings</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: "#a78bfa", marginBottom: 8 }}>Game settings{locked && <span style={{ fontSize: 11, fontWeight: 600, color: "#9a9ab8", marginLeft: 8 }}>join the game to change</span>}</div>
               {settingsTip && (
                 <div style={{ background: "#fff", color: "#111827", fontSize: 12, lineHeight: 1.5, padding: "8px 10px", borderRadius: 8, marginBottom: 10 }}>To change settings, first join the game</div>
               )}
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.65 : 1 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
                   <span style={{ fontSize: 14, color: "#eef1f8" }}>
                     Maximum players
                     <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>How many players can join the game</span>
@@ -2959,7 +3007,7 @@ export default function Page() {
                     const n = Number(v);
                     setMaxPlayers(n);
                     setLobbyBots((bots) => bots.slice(0, Math.max(0, n - 1)));
-                  }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700 }}>
+                  }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700, cursor: locked ? "not-allowed" : "pointer" }}>
                     {[2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
                     <option value="more">More options...</option>
                   </select>
@@ -2987,12 +3035,12 @@ export default function Page() {
                 {toggleRow("Don't collect rent while in prison", noRentInJail, setNoRentInJail, "Rent will not be collected when landing on properties whose owners are in prison", locked)}
                 {toggleRow("Mortgage", mortgageOn, setMortgageOn, "Mortgage properties to earn 50% of their cost, but you won't get paid rent when players land on them", locked)}
                 {toggleRow("Even build", evenBuildOn, setEvenBuildOn, "Houses and hotels must be built up and sold off evenly within a property set", locked)}
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.65 : 1 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, background: "#23234d", borderRadius: 10, padding: "12px 14px", opacity: locked ? 0.55 : 1 }}>
                   <span style={{ fontSize: 14, color: "#eef1f8" }}>
                     Starting cash
                     <span style={{ display: "block", fontSize: 12, color: "#9a9ab8", marginTop: 2, lineHeight: 1.4 }}>Adjust how much money players start the game with</span>
                   </span>
-                  <select value={startCash} onChange={(e) => { if (locked) { flashSettingsTip(); return; } setStartCash(Number(e.target.value)); }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700 }}>
+                  <select value={startCash} onChange={(e) => { if (locked) { flashSettingsTip(); return; } setStartCash(Number(e.target.value)); }} style={{ padding: "8px 10px", borderRadius: 8, background: "#12122b", color: "#fff", border: "1px solid #2c2c5e", fontWeight: 700, cursor: locked ? "not-allowed" : "pointer" }}>
                     {[1000, 1500, 2000].map((v) => <option key={v} value={v}>{fmt(v)}</option>)}
                   </select>
                 </div>
@@ -3198,7 +3246,7 @@ export default function Page() {
                   dice while rolling (~200px wrap), shrinking to 90px once
                   settled (~132px wrap) so the dice never cover the timer,
                   buttons, "is playing" line or log. */}
-              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 232 : 150, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
+              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 252 : 162, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
@@ -4238,13 +4286,23 @@ function Die({ value, rolling, variant, size = 140, spinsX, spinsY }: { value: n
           dark shadow animates in sync with the jump (dieShadow keyframes)
           while rolling and stays as a soft resting ellipse (die-shadow-
           rest) under a settled die. The dice-wrap heights grew (150/232)
-          so the lowered shadows fit inside the wrap. */}
+          so the lowered shadows fit inside the wrap.
+          Rebuild 12: the visible band still varied by FACE — the cube's
+          lowest dip is 0.13x–0.21x depending on the rest pose (DIE_REST
+          tilts: faces 1/2/5/6 rest at ±30°, face 3 at −120°, face 4 at
+          +60°), so one die's shadow could read noticeably fainter than
+          the other's even though the markup is identical. Fix: the dark
+          shadow drops to bottom −0.40x and grows to 0.32x tall, so the
+          visible band is 0.19x–0.27x for every pose (was 0.11x–0.19x),
+          and the resting opacity goes to 1 — both dice now show an
+          equally clear shadow whatever they roll. Wrap heights grew
+          again to fit (settled 162, rolling 252: H ≥ 1.8x size). */}
       <div
         style={{ position: "absolute", left: "50%", bottom: -size * 0.32, width: size * 1.55, height: size * 0.32, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(150,165,255,0.30) 0%, rgba(150,165,255,0.12) 50%, rgba(150,165,255,0) 75%)", transform: "translateX(-50%)" }}
       />
       <div
         className={rolling ? "die-shadow" : "die-shadow-rest"}
-        style={{ position: "absolute", left: "50%", bottom: -size * 0.32, width: size * 1.50, height: size * 0.26, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.75) 50%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
+        style={{ position: "absolute", left: "50%", bottom: -size * 0.40, width: size * 1.50, height: size * 0.32, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.75) 50%, rgba(0,0,0,0) 78%)", transform: "translateX(-50%)" }}
       />
       <div
         className={rolling ? (variant === 1 ? "die-flip1" : "die-flip2") : undefined}

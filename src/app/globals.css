@@ -45,11 +45,11 @@ a { color: #7c5cff; }
 .die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
 /* Ground shadow under a die: shrinks and fades slightly while the die is in
    the air, grows back and darkens as it lands — synced to the dieFlip hop
-   peaks (13/27/42/56/70/82/91/96%). The resting opacity stays high (0.9)
+   peaks (13/27/42/56/70/82/91/96%). The resting opacity is 1 (Rebuild 12)
    so the little shadow is plainly visible under every die, rolling or
    settled, on the dark board centre. */
 @keyframes dieShadow {
-  0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.9; }
+  0%, 100% { transform: translateX(-50%) scale(1); opacity: 1; }
   13% { transform: translateX(-50%) scale(0.72); opacity: 0.5; }
   27% { transform: translateX(-50%) scale(0.9); opacity: 0.75; }
   42% { transform: translateX(-50%) scale(0.76); opacity: 0.55; }
@@ -57,12 +57,16 @@ a { color: #7c5cff; }
   70% { transform: translateX(-50%) scale(0.82); opacity: 0.62; }
   82% { transform: translateX(-50%) scale(0.96); opacity: 0.85; }
   91% { transform: translateX(-50%) scale(0.86); opacity: 0.68; }
-  96% { transform: translateX(-50%) scale(1); opacity: 0.9; }
+  96% { transform: translateX(-50%) scale(1); opacity: 1; }
 }
 .die-shadow { animation: dieShadow 2s cubic-bezier(.2,.55,.25,1) both; }
 /* Resting shadow under a settled die: the same soft ellipse, static —
-   it sits below the tilted cube's lowest point, so it stays visible. */
-.die-shadow-rest { opacity: 0.9; }
+   it sits below the tilted cube's lowest point, so it stays visible.
+   Opacity 1 (Rebuild 12): the cube's lowest dip varies 0.13x–0.21x by
+   face, so a 0.9 resting opacity could read fainter on one die than
+   the other — full opacity plus the lowered shadow (bottom −0.40x)
+   evens them out for every roll. */
+.die-shadow-rest { opacity: 1; }
 /* Focus effect while the dice roll (Richup): the city tiles blur and dim
    slightly while the big dice tumble in the centre, then sharpen again
    when the dice settle — the blur hits the tile layer only, never the
