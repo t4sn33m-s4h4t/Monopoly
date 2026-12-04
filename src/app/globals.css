@@ -67,12 +67,12 @@ a { color: #7c5cff; }
    the other — full opacity plus the lowered shadow (bottom −0.40x)
    evens them out for every roll. */
 .die-shadow-rest { opacity: 1; }
-/* Focus effect while the dice roll (Richup): the city tiles blur and dim
-   slightly while the big dice tumble in the centre, then sharpen again
-   when the dice settle — the blur hits the tile layer only, never the
-   centre dice, buttons or log. */
+/* Lobby appearance picker (Richup): while the picker is open the board
+   behind it is heavily blurred and dimmed — the blur hits the tile layer
+   only, never the picker itself. (The old board-rolling blur was removed
+   2026-12-04: while the dice roll, nothing on the board changes at all.) */
 .tile { transition: filter 0.35s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
-.board-rolling .tile { filter: blur(2px) brightness(0.85); }
+.board-picker .tile { filter: blur(6px) brightness(0.55); }
 /* Hover highlight (Richup): the hovered tile's background turns clearly
    lighter/brighter than its neighbours, with a soft glow — a smooth
    ~150ms transition, no layout change, and it clears the moment the mouse
@@ -84,7 +84,6 @@ a { color: #7c5cff; }
    teal body instead of the standard tile purple. */
 .tile-utility { background-color: #1d4a5e; }
 .tile-utility:hover { background-color: #2a5f78; }
-.board-rolling .tile:hover { filter: blur(2px) brightness(1.05); }
 @keyframes tokenHop {
   0% { transform: translateY(-45%) scale(1.12); }
   55% { transform: translateY(4%) scale(0.94, 1.06); }

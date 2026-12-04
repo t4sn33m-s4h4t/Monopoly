@@ -2851,7 +2851,7 @@ export default function Page() {
     dimBoard = false,
   ) {
     return (
-      <div className={rolling ? "board board-rolling" : "board"}>
+      <div className={(!joined || showAppearance) ? "board board-picker" : "board"}>
             {game.board.map((tile) => {
               const pos = boardPos(tile.id);
               const st = game.tiles[tile.id];
@@ -2885,208 +2885,34 @@ export default function Page() {
                 side === "left" ? { left: 0, top: 0, bottom: 0, width: "35%" } :
                 side === "right" ? { right: 0, top: 0, bottom: 0, width: "35%" } :
                 {};
-              // Token sizing + placement (Rebuild 11): the Rebuild 10
-              // corner anchoring put the FIRST tokens on the INNER corners
-              // — exactly where the price pill sits (centred on the inner
-              // edge) — so tokens covered the price (80$ Keraniganj, 100$
-              // Uttara, 240$ Badda); and on START the centred "START"
-              // text (the 3rd token, top-right corner, sat on the "T").
-              // Root cause: the corners are NOT free space — the price
-              // pill owns the inner edge's middle, the owner pill owns
-              // the outer edge's middle, the name owns the middle band,
-              // and corner tiles centre their content. So slots are
-              // chosen per tile SHAPE (edge tile 8.33cqw square, corner
-              // 12.5cqw — Rebuild 15 made corners 1.5×, so the old
-              // "tile ≈ 9.09cqw" no longer holds), each checked against
-              // the name, the price pill and the owner strip:
-              //  - horizontal place/transport/utility: outer corners
-              //    first; inner corners only for the 3rd/4th token.
-              //    The price pill sits on the OUTER edge now (centred),
-              //    NOT the inner edge as this comment used to claim — so
-              //    the 1st/2nd tokens share the pill's edge. Measured
-              //    (Nunito 700): a 3-digit pill ("100 $") is ~5.7cqw
-              //    wide, its text starting ~2.0cqw from the tile edge —
-              //    so tokens are capped at 1.5cqw on pill tiles (round-2
-              //    F4(a)): a 1.5cqw token ends at 1.85cqw and clears the
-              //    text by ~0.15cqw, where a 2.0cqw token would end at
-              //    2.35cqw and nick the first digit by ~0.35cqw. The token
-              //    paints above the pill (zIndex 6 > 3), so the token
-              //    itself stays readable either way.
-              //    Names stay clear (centred text, tokens at corners).
-              //    The outer-corner slots sit on the 35% owner strip,
-              //    but tokens paint above it (zIndex 6 > 1). The
-              //    left-aligned house counter (P2-C5) used to sit
-              //    directly under the outer-corner token slot, so a token
-              //    on a tile with houses covered the house glyph — fixed
-              //    in round 2 (F4(b)): on housed horizontal tiles tokens
-              //    are capped at 1.5cqw and the counter shifts right to
-              //    2.3cqw when tokens are present, clearing both corner
-              //    tokens (0.45 / 0.37cqw, measured). No-token tiles keep
-              //    the 0.5cqw left align.
-              //  - horizontal Income Tax: the "Earnings Tax" title spans
-              //    the top, so the middle-left/right edges beside the
-              //    icon are used instead (Luxury Tax is vertical, so it
-              //    never hits this branch);
-              //  - horizontal Treasure/Surprise: the 5.0cqw icon + the
-              //    full-width name leave only the left/right edges,
-              //    stacked, at 1.5cqw;
-              //  - vertical tiles: the price pill (unowned-only, ~60%
-              //    tall, centred on the outer edge) and the owner strip
-              //    never coexist, so slots are inner-bottom, outer-bottom,
-              //    inner-top (inset 1.2cqw) and, for the 4th token,
-              //    inner-middle (may graze the upright icon on special
-              //    tiles — never the name). The outer-bottom slot shares
-              //    the pill's edge: tokens are capped at 1.5cqw on pill
-              //    tiles (round-2 F4(a)), which clears the vertical
-              //    pill's end — a 2.0cqw token used to nick it by
-              //    ~0.19cqw on 3-digit prices;
-              //    vertical Treasure/Surprise have no price pill, so the
-              //    4th slot is the free outer-top corner instead;
-              //  - corner tiles: centred content, so the free space is
-              //    BESIDE the icon, not the corners — bottom-corner slots
-              //    sat on the name (Rebuild 11 verification: Jail tokens
-              //    covered "I" in "In" and "n" in "Prison"; Vacation's
-              //    token covered the "V"). START and Go to Jail keep their
-              //    corner slots (verified clear); Jail and Vacation use
-              //    side slots beside the icon (see below).
-              // Sizes: 1–2 tokens -> 2.0cqw, 3–4 tokens -> 1.5cqw
-              // (edge tiles); corner tiles and horizontal Treasure/
-              // Surprise always 1.5cqw. Capped to 1.5cqw on pill tiles
-              // and on housed horizontal tiles (round-2 F4). Two tokens
-              // never share a slot.
-              // The hop animation and the upright eyes are unchanged:
-              // each token is its own absolutely-positioned span, and
-              // the bounce transform runs on the span itself (it does
-              // not use transform for positioning, so the hop still
-              // works).
-              // The price pill shows ONLY on unowned tiles (Pass 2: stills
-              // S1/S2/S7 + V0 + V1 + V2 — owned tiles show the owner strip
-              // alone; the pill and the strip are mutually exclusive).
-              // Income Tax shows its rate as "%10" under the tile icon
-              // (Richup's Earnings Tax layout), so it gets no outer-edge
-              // pill; Luxury/Premium Tax keeps its "75 $" pill. Hoisted
-              // above the token sizing: the token cap (round-2 F4) needs
-              // to know whether a pill is visible.
               const pillValue = st.owner === null ? (tile.price !== undefined ? fmtPill(tile.price) : tile.kind === "tax" ? (tile.name === "Income Tax" ? null : fmtPill(75)) : null) : null;
               const isCornerTile = side === "corner";
-              // Round-2 F4: a 2.0cqw token nicks a 3-digit price pill's
-              // first digit by ~0.35cqw (horizontal) / ~0.19cqw (vertical),
-              // and covers the left-aligned house counter — so tokens are
-              // capped at 1.5cqw on tiles where a pill is visible or where
-              // houses sit on the strip. 1.5cqw tokens clear the pill text
-              // by ~0.15cqw (measured, Nunito 700). Corner tiles and
-              // horizontal Treasure/Surprise are already 1.5cqw, so the
-              // cap only bites on 1–2-token place/transport/utility/tax
-              // tiles and on housed tiles.
-              const pillShown = pillValue !== null && !isCornerTile;
+              // Tokens sit in the MIDDLE of the tile now (user, 2026-12-04):
+              // bigger, and arranged in a neat centred cluster — the
+              // standard Ludo / digital-board mini-grid: 1 token centred,
+              // 2 side by side, 3 in a triangle, 4 in a 2x2 grid. This
+              // replaces the old per-shape corner-slot table, which tucked
+              // small tokens into corners to dodge the name, the price
+              // pill and the house counter. The cluster paints above the
+              // tile (zIndex 6, see the render below) and the hop still
+              // works: slots are placed with left/top only (no transform),
+              // so tokenHop's own transform is free.
               const housedStrip = (side === "top" || side === "bottom") && !isCornerTile && st.houses > 0 && st.houses < 5;
-              const baseTokSize = isCornerTile || ((side === "top" || side === "bottom") && (tile.kind === "treasure" || tile.kind === "surprise"))
-                ? 1.5
-                : tokens.length <= 2 ? 2.0 : 1.5;
-              const tokSize = (pillShown || housedStrip) ? Math.min(baseTokSize, 1.5) : baseTokSize;
-              // Round-2 F4(b): the left-aligned house counter (P2-C5) sits
-              // under the outer-corner token slot, so a token on a housed
-              // tile covers the glyph (and the ×N chip). When tokens stand
-              // on a housed horizontal tile the counter shifts right to
-              // 2.3cqw — measured (Nunito 700): the counter is 3.81cqw
-              // wide (glyph 1.2 + 2px gap + ×N chip 2.32), so at 2.3cqw it
-              // spans 2.30–6.11cqw, clearing the 1.5cqw corner tokens
-              // (0.35–1.85 and 6.48–7.98) by 0.45 / 0.37cqw. The cap above
-              // is what makes this possible: with 2.0cqw tokens no shift
-              // clears both corners at once. Hotels stay centred, vertical
-              // tiles centre the counter, so neither needs the shift; tiles
-              // with no tokens keep the 0.5cqw left align.
+              // The left-aligned house counter shifts right when tokens
+              // stand on a housed horizontal tile (round-2 F4(b)) — kept:
+              // the counter sits on the colour strip, the cluster sits in
+              // the middle, and the shift keeps them from ever touching.
               const housePad = housedStrip && tokens.length > 0 ? "2.3cqw" : "0.5cqw";
-              const OFF = "0.35cqw";
-              const INSET = "1.2cqw"; // inner-top slot inset: clears the set-colour line
-              let tokSlots: React.CSSProperties[];
-              if (isCornerTile) {
-                // Corner slots, per tile (corner tile 12.5cqw now, was
-                // 9.09cqw; corner tokens always 1.5cqw). The slot
-                // coordinates below are absolute cqw and the centred
-                // content sizes did not change, so the wider tile only
-                // adds slack — the old clearances still hold. The free
-                // space is BESIDE the centred icon — the corners are NOT
-                // free: the bottom corners sit
-                // on the name, which is why Rebuild 11 failed here.
-                //  - START (id 0, verified PASS): "START" + arrows
-                //    centred — bottom corners first, top corners after.
-                //  - Jail (id 10): "Passing by" tops the tile (ends
-                //    ~2.1cqw), jail bars (4.5cqw, drawn x 2.86–6.24) sit
-                //    mid-tile, "In Prison" bottoms it (starts ~6.4cqw)
-                //    — tokens go left/right BESIDE the bars (top 2.6 /
-                //    4.4cqw): clear of the top text, the bars (1.0cqw
-                //    clear) and the bottom text (0.5cqw clear). They only
-                //    touch the bars' faint glow fringe, which is fine.
-                //  - Vacation (id 20): palm (5.5cqw, fronds drawn x
-                //    2.25–6.84, sand mound x 2.48+) tops the tile,
-                //    "Vacation" bottoms it (starts ~6.4cqw, ~5.5cqw with
-                //    the pot line) — tokens go left/right BESIDE the palm
-                //    (top 1.2 / 3.2cqw): clear of the fronds (0.40cqw),
-                //    the sand mound and the bottom text.
-                //  - Go to Jail (id 30): text sits at the bottom, so
-                //    tokens start at the top corners.
-                if (tile.id === 10) {
-                  tokSlots = [
-                    { left: OFF, top: "2.6cqw" }, { right: OFF, top: "2.6cqw" },
-                    { left: OFF, top: "4.4cqw" }, { right: OFF, top: "4.4cqw" },
-                  ];
-                } else if (tile.id === 20) {
-                  tokSlots = [
-                    { left: OFF, top: "1.2cqw" }, { right: OFF, top: "1.2cqw" },
-                    { left: OFF, top: "3.2cqw" }, { right: OFF, top: "3.2cqw" },
-                  ];
-                } else if (tile.id === 30) {
-                  tokSlots = [
-                    { left: OFF, top: OFF }, { right: OFF, top: OFF },
-                    { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                  ];
-                } else {
-                  // START (id 0)
-                  tokSlots = [
-                    { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                    { left: OFF, top: OFF }, { right: OFF, top: OFF },
-                  ];
-                }
-              } else if (tile.kind === "tax" && (side === "top" || side === "bottom")) {
-                // Income Tax is the only horizontal tax tile (Luxury Tax is vertical).
-                tokSlots = [
-                  { left: OFF, top: "3.9cqw" }, { right: OFF, top: "3.9cqw" },
-                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                ];
-              } else if ((tile.kind === "treasure" || tile.kind === "surprise") && (side === "top" || side === "bottom")) {
-                tokSlots = [
-                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
-                  { left: OFF, top: "2.05cqw" }, { right: OFF, top: "2.05cqw" },
-                ];
-              } else if (side === "top") {
-                tokSlots = [
-                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
-                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                ];
-              } else if (side === "bottom") {
-                tokSlots = [
-                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                  { left: OFF, top: OFF }, { right: OFF, top: OFF },
-                ];
-              } else if (side === "left") {
-                const fourth = tile.kind === "treasure" || tile.kind === "surprise"
-                  ? { left: OFF, top: OFF }
-                  : { right: OFF, top: "3.6cqw" };
-                tokSlots = [
-                  { right: OFF, bottom: OFF }, { left: OFF, bottom: OFF },
-                  { right: INSET, top: OFF }, fourth,
-                ];
-              } else {
-                // side === "right"
-                const fourth = tile.kind === "treasure" || tile.kind === "surprise"
-                  ? { right: OFF, top: OFF }
-                  : { left: OFF, top: "3.6cqw" };
-                tokSlots = [
-                  { left: OFF, bottom: OFF }, { right: OFF, bottom: OFF },
-                  { left: INSET, top: OFF }, fourth,
-                ];
-              }
+              const clusterSize = tokens.length <= 1 ? 3.0 : tokens.length === 2 ? 2.6 : tokens.length === 3 ? 2.4 : 2.2;
+              const clusterOffsets: [number, number][] =
+                tokens.length <= 1 ? [[0, 0]] :
+                tokens.length === 2 ? [[-1.5, 0], [1.5, 0]] :
+                tokens.length === 3 ? [[-1.35, -1.15], [1.35, -1.15], [0, 1.25]] :
+                [[-1.25, -1.25], [1.25, -1.25], [-1.25, 1.25], [1.25, 1.25]];
+              const tokSlots: React.CSSProperties[] = clusterOffsets.map(([dx, dy]) => ({
+                left: `calc(50% + ${dx - clusterSize / 2}cqw)`,
+                top: `calc(50% + ${dy - clusterSize / 2}cqw)`,
+              }));
               // Player highlights — rings/glows only, never a solid fill:
               // click an avatar -> ring the tile that player stands on (their
               // colour); hover a player row -> glow every tile they own.
@@ -3314,7 +3140,7 @@ export default function Page() {
                       vertical-column tiles. */}
                   {tokens.map((p, i) => (
                     <span key={`${p.id}-${displayPos[p.id] ?? p.pos}`} className="token-hop" style={{ position: "absolute", zIndex: 6, display: "inline-flex", ...tokSlots[i % tokSlots.length] }}>
-                      <FaceToken color={p.color} size={`${tokSize}cqw`} name={p.name} />
+                      <FaceToken color={p.color} size={`${clusterSize}cqw`} name={p.name} />
                     </span>
                   ))}
                 </div>
@@ -3549,14 +3375,14 @@ export default function Page() {
           <div className="rich-centre">
             <div style={{ position: "relative", width: "100%", maxWidth: "min(1000px, 92vh)", containerType: "inline-size" }}>
               {boardGrid(lobbyView, (
-                <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", position: "relative", zIndex: 2, background: (!joined || showAppearance) ? "transparent" : "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
+                <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", position: "relative", zIndex: 2, background: (!joined || showAppearance) ? "transparent" : "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 20, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
                   {(!joined || showAppearance) ? (
                     <>
-                      <div style={{ fontSize: 17, fontWeight: 800 }}>Select your player appearance:</div>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
+                      <div style={{ fontSize: 17, fontWeight: 700 }}>Select your player appearance:</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 18 }}>
                         {APPEARANCE_COLORS.map((c, i) => (
-                          <button key={c} onClick={() => setAppearance(i)} aria-label={`Appearance ${i + 1}`} style={{ width: 52, height: 52, borderRadius: "50%", border: "none", background: "transparent", padding: 0, outline: appearance === i ? "3px solid #7c5cff" : "3px solid transparent", outlineOffset: 2 }}>
-                            <FaceToken color={c} size={52} name={`Appearance ${i + 1}`} flat={appearance !== i} />
+                          <button key={c} onClick={() => setAppearance(i)} aria-label={`Appearance ${i + 1}`} style={{ width: 60, height: 60, borderRadius: "50%", border: "none", background: "transparent", padding: 0, outline: "none", boxShadow: appearance === i ? `0 0 26px 6px ${c}99` : "none" }}>
+                            <FaceToken color={c} size={60} name={`Appearance ${i + 1}`} flat={appearance !== i} />
                           </button>
                         ))}
                       </div>
@@ -3574,11 +3400,11 @@ export default function Page() {
                   ) : (
                     <>
                       {/* Decorative dice: same reserved box as the game centre
-                          (90px settled dice in a 132px wrap) so the tilted
+                          (72px dice in a 140px wrap) so the tilted
                           cubes never cover the Start Game button below. */}
-                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 162, alignItems: "center", justifyContent: "center" }}>
-                        <Die value={3} rolling={false} variant={1} size={90} />
-                        <Die value={4} rolling={false} variant={2} size={90} />
+                      <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 140, alignItems: "center", justifyContent: "center" }}>
+                        <Die value={3} rolling={false} variant={1} size={72} />
+                        <Die value={4} rolling={false} variant={2} size={72} />
                       </div>
                       <div style={{ position: "relative", marginTop: 6 }}>
                         {startTip && (
@@ -3922,9 +3748,9 @@ export default function Page() {
                   dice while rolling (~200px wrap), shrinking to 90px once
                   settled (~132px wrap) so the dice never cover the timer,
                   buttons, "is playing" line or log. */}
-              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 252 : 162, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease", position: "relative", zIndex: 26 }}>
-                <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
-                <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
+              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: 140, alignItems: "center", justifyContent: "center", position: "relative", zIndex: 26 }}>
+                <Die value={diceShow[0]} rolling={rolling} variant={1} size={72} spinsX={tumble.x1} spinsY={tumble.y1} />
+                <Die value={diceShow[1]} rolling={rolling} variant={2} size={72} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
               {/* Payment due, dismissed with the X / Escape: a persistent
                   button under the dice reopens the modal while the debt
@@ -4207,7 +4033,6 @@ export default function Page() {
             </div>
           )}
           </div>
-          <div style={{ marginTop: 8, fontSize: 11, color: "#6f78a8", textAlign: "center" }}>{game.boardMap === "all" ? "All Divisions" : `${div.name} Division`} · {div.tagline} · Click any tile to see its deed</div>
         </div>
 
         {/* RIGHT SIDEBAR */}
