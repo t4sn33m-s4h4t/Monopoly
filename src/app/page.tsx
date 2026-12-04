@@ -184,7 +184,9 @@ function buildAllDivisionsBoard(): Tile[] {
 const PASS_GO = 200;
 const LAND_GO = 300; // Richup (latest video, Dec 2026): passing START pays 200,$ landing exactly on START pays 300$
 const JAIL_FINE = 50;
-const AUCTION_COUNTDOWN = 10; // "Ends in N…" before the first bid, "Sold in N… 🔨" after — resets on every bid
+const AUCTION_COUNTDOWN = 15; // "Ends in N…" before the first bid, "Sold in N… 🔨" after — resets on every bid
+// 15s (was 10s): at 10s a bid click could land after the modal closed and be
+// silently dropped by auctionAct's pending-type guard (verified live).
 /** Loading-screen tips, cycled while entering a room (Richup). */
 const LOADING_TIPS = [
   "Invite your friends to double the fun",
@@ -1184,6 +1186,14 @@ export default function Page() {
     const seedWorth: Record<number, number[]> = {};
     for (const p of players) seedWorth[p.id] = [startCash];
     setNetWorth(seedWorth);
+    // Fresh game: clear any floating money deltas from the previous game
+    // and re-seed the delta baseline at the starting cash — otherwise the
+    // delta effect diffs the new $1,500 against the previous game's final
+    // balances and shows phantom deltas (e.g. +687) beside fresh balances.
+    // Player ids are reused every game (0 = human, 1..n = bots), so the
+    // stale entries would land on the same rows.
+    setDeltas({});
+    prevMoney.current = Object.fromEntries(players.map((p) => [p.id, p.money]));
     setGameOverHidden(false);
     setCardBanner(null);
     setScreen("game");
@@ -1880,6 +1890,11 @@ export default function Page() {
             return ng;
           });
           setTradeResult(`${g.players[botId].name} sent a counter-offer — check it!`);
+          // Pass 5: close the editor so the counter-offer action modal opens
+          // at once (its render condition requires !tradeOpen); a stale
+          // read-only view, if open, is cleared for the same reason.
+          setTradeOpen(false);
+          setViewTrade(null);
           setTradeGive([]); setTradeGet([]); setTradeGiveCash(0); setTradeGetCash(0);
           playDing(); // bot counter-offer arrived (P2-A1 polish: was missing)
           return;
@@ -2097,6 +2112,9 @@ export default function Page() {
         // it!" while the counter is open, and accept/declineTradeOffer
         // overwrite it the moment the trade completes.
         setTradeResult(`${bot.name} sent a counter-offer — check it!`);
+        // Pass 5: a stale read-only view (opened on the sent offer) would
+        // hide the counter-offer modal behind it — clear it.
+        setViewTrade(null);
         playDing(); // bot counter-offer arrived (P2-A1 polish: was missing)
         return;
       }
@@ -2519,19 +2537,32 @@ export default function Page() {
   }, [payKey]);
 
   // Escape closes the topmost dismissible layer first: the bankruptcy
-  // confirmation, then the Payment due modal (reopenable from the
-  // centre button — the hopPending check stops Escape dismissing a
-  // modal that hasn't appeared yet), then the floating deed card.
+  // confirmation, then the Board maps modal (lobby only), then the trade
+  // modals (NEUTRAL close only — Escape must never decline a trade; the
+  // incoming-offer modal dismisses and is reopenable from the Trades row),
+  // then the Payment due modal (reopenable from the centre button — the
+  // hopPending check stops Escape dismissing a modal that hasn't appeared
+  // yet), then the floating deed card. Trade modals sit above the deed
+  // card (zIndex 50 vs 25), so they are handled before it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       if (bankruptConfirm !== null) { setBankruptConfirm(null); return; }
+      if (mapModal) { setMapModal(false); return; }
+      // Pass 5: same handlers as each trade modal's ✕ — neutral only.
+      // The editor is topmost when it coexists with the read-only view
+      // (it renders later, same zIndex), so it goes first; the pending
+      // modal cannot coexist with either (!tradeOpen && !viewTrade).
+      if (tradeOpen) { setTradeOpen(false); setNegotiating(null); setTradePicking(false); return; }
+      if (viewTrade) { setViewTrade(null); return; }
+      const pend = game?.pending;
+      if (pend?.type === "tradeOffer" && pend.to === 0 && dismissedOffer !== tradeOfferKey(pend)) { dismissTradeOffer(); return; }
       if (game && game.pending?.type === "pay" && !hopPending && !game.players[game.turn].isBot && !payDismissed) { setPayDismissed(true); return; }
       if (selectedTile !== null) setSelectedTile(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [bankruptConfirm, game, hopPending, payDismissed, selectedTile]);
+  }, [bankruptConfirm, game, hopPending, mapModal, payDismissed, selectedTile, tradeOpen, viewTrade, dismissedOffer]);
 
   // Tokens (guti): hop tile-by-tile (~110ms per tile) toward each player's
   // real position, one small bounce per tile — never teleport. Long jumps
@@ -2784,10 +2815,11 @@ export default function Page() {
     const centrePct = (n: number) => ((trackStart(n) + trackWidth(n) / 2) / TOTAL_W) * 100;
     const cy = centrePct(pos.row);
     const topPct = Math.min(Math.max(cy - 20, 2), 22);
-    // 170px wide (Richup-measured deed width, 150–170px) with a 62% cap for
-    // narrow screens — the old 200px put the deed's right edge inside the
-    // centre log's text span.
-    const base: React.CSSProperties = { width: 170, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
+    // 28cqw wide (Richup-measured 150–170px at a 590px board; scales with
+    // the board so the deed/log lanes stay separated at any viewport —
+    // deed-log-lanes.md: fixed px widths only clear at B >= 593px, but the
+    // board is 588.8px at a 1280x640 viewport and ~500px in a headed window.
+    const base: React.CSSProperties = { width: "28cqw", maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
     // The deed hangs off the row/column it belongs to, so it must start
     // past the corner track (12.5% of the board) even for corner tiles:
     // 13.0% = corner track + 0.5% gap. The old fixed 13% happened to
@@ -3109,7 +3141,7 @@ export default function Page() {
                 <div
                   key={tile.id}
                   className={`tile${isGlow ? " tile-glow" : ""}${tile.kind === "utility" ? " tile-utility" : ""}`}
-                  onClick={interactive ? (e) => { e.stopPropagation(); setHighlightedPlayer(null); setSelectedTile(tile.id); } : undefined}
+                  onClick={interactive ? (e) => { e.stopPropagation(); setHighlightedPlayer(null); setSelectedTile(selectedTile === tile.id ? null : tile.id); } : undefined}
                   style={{ gridRow: pos.row, gridColumn: pos.col, opacity: st.mortgaged ? 0.55 : 1, cursor: interactive ? "pointer" : "default", ...(tileShadow ? { boxShadow: tileShadow } : {}) }}
                   title={displayTileName(tile.name)}
                 >
@@ -3433,11 +3465,11 @@ export default function Page() {
              settings sit below the fold. The 1fr row constrains every
              column to the viewport height, so each column scrolls
              internally and the page itself cannot scroll. */
-          .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 16px; align-items: stretch; max-width: 1900px; margin: 0 auto; padding: 0 6px; height: 100%; min-height: 0; overflow: hidden; }
+          .rich-layout { display: grid; grid-template-columns: 1fr 2.4fr 0.8fr; grid-template-rows: minmax(0, 1fr); gap: 8px; align-items: stretch; max-width: 1900px; margin: 0 auto; padding: 0 6px; height: 100%; min-height: 0; overflow: hidden; }
           .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; min-height: 0; overflow-y: auto; }
           .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; min-height: 0; overflow-y: auto; }
           .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; min-height: 0; overflow-y: auto; }
-          .board { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); grid-template-rows: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
+          .board { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); grid-template-rows: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(1000px, 92vh); background: #0d0d24; }
           .board-centre > div { flex-shrink: 0; }
           .board-centre .centre-log { flex: 1 1 auto; min-height: 0; flex-shrink: 1; overflow-y: auto; overflow-x: hidden; }
           .tile { background: #2b2b57; color: #fff; border-radius: 6px; cursor: pointer; position: relative; padding: 0; z-index: 1; overflow: hidden; }
@@ -3515,7 +3547,7 @@ export default function Page() {
 
           {/* CENTRE: BOARD + PRE-GAME */}
           <div className="rich-centre">
-            <div style={{ position: "relative", width: "100%", maxWidth: "min(900px, 92vh)", containerType: "inline-size" }}>
+            <div style={{ position: "relative", width: "100%", maxWidth: "min(1000px, 92vh)", containerType: "inline-size" }}>
               {boardGrid(lobbyView, (
                 <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", position: "relative", zIndex: 2, background: (!joined || showAppearance) ? "transparent" : "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
                   {(!joined || showAppearance) ? (
@@ -3686,7 +3718,7 @@ export default function Page() {
 
         {/* Board map picker — "Browse maps >" */}
         {mapModal && (
-          <Modal title="Board maps" onClose={() => setMapModal(false)} pinFooter>
+          <Modal title="Board maps" onClose={() => setMapModal(false)} pinFooter closeOnBackdrop>
             {/* Rebuild 17 #2: this list scrolls inside the panel while Done
                 stays pinned below it — see Modal's pinFooter prop. */}
             <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 1 auto", minHeight: 0, overflowY: "auto" }}>
@@ -3780,11 +3812,11 @@ export default function Page() {
   return (
     <div style={{ height: "100vh", overflow: "hidden", background: "#0a0a1a", padding: "10px 12px 12px" }}>
       <style>{`
-        .rich-layout { display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 16px; align-items: start; max-width: 1900px; margin: 0 auto; padding: 0 6px; }
+        .rich-layout { display: grid; grid-template-columns: 1fr 2.4fr 0.8fr; gap: 8px; align-items: start; max-width: 1900px; margin: 0 auto; padding: 0 6px; }
         .rich-left { display: flex; flex-direction: column; gap: 12px; order: 1; min-width: 0; }
         .rich-centre { min-width: 0; order: 2; display: flex; flex-direction: column; align-items: center; position: relative; }
         .rich-right { display: flex; flex-direction: column; gap: 12px; order: 3; min-width: 0; }
-        .board { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); grid-template-rows: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(900px, 92vh); background: #0d0d24; }
+        .board { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); grid-template-rows: minmax(0, 1.5fr) repeat(9, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 0; aspect-ratio: 1 / 1; width: 100%; max-width: min(1000px, 92vh); background: #0d0d24; }
         /* Centre stack: dice, buttons and the "is playing" line never shrink;
            the log takes the leftover height and is always fully visible. */
         .board-centre > div { flex-shrink: 0; }
@@ -3863,7 +3895,7 @@ export default function Page() {
 
         {/* CENTRE: BOARD */}
         <div className="rich-centre">
-          <div onClick={() => { setSelectedTile(null); setHighlightedPlayer(null); }} style={{ position: "relative", width: "100%", maxWidth: "min(900px, 92vh)", containerType: "inline-size" }}>
+          <div onClick={() => { setSelectedTile(null); setHighlightedPlayer(null); }} style={{ position: "relative", width: "100%", maxWidth: "min(1000px, 92vh)", containerType: "inline-size" }}>
           {boardGrid(game, (
             <div className="board-centre" style={{ gridRow: "2 / 11", gridColumn: "2 / 11", background: "#0d0d24", color: "#fff", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "flex-start", gap: 10, padding: "14px 12px 10px", textAlign: "center", overflow: "hidden", minHeight: 0 }}>
               {/* Turn clock (Richup): a dark pill with a STATIC GOLD ring
@@ -3937,7 +3969,7 @@ export default function Page() {
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "needRoll" && (
-                <div style={{ position: "relative", marginTop: 6 }} onMouseEnter={() => { if (current.money < 0) showNegTip("roll"); }} onMouseLeave={hideNegTip}>
+                <div style={{ position: "relative", marginTop: 6, zIndex: 27 }} onMouseEnter={() => { if (current.money < 0) showNegTip("roll"); }} onMouseLeave={hideNegTip}>
                   {/* Richup (V3 10:48): the styled white negative-balance
                       bubble also appears above the greyed "Roll again"
                       button while the balance is negative. Hover-triggered,
@@ -3962,7 +3994,7 @@ export default function Page() {
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "done" && (
-                <div style={{ position: "relative", marginTop: 6 }} onMouseEnter={() => { if (current.money < 0) showNegTip("end"); }} onMouseLeave={hideNegTip}>
+                <div style={{ position: "relative", marginTop: 6, zIndex: 27 }} onMouseEnter={() => { if (current.money < 0) showNegTip("end"); }} onMouseLeave={hideNegTip}>
                   {/* Richup: End Turn is disabled (greyed out) while the balance is negative.
                       The white bubble above it (V1 9:40 + V3 10:48) replaces the old
                       native title= tooltip — Rebuild 14 removed the bubble wrongly. */}
@@ -3999,15 +4031,15 @@ export default function Page() {
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && pending?.type === "card" && (
                 <div style={{ fontSize: 12, color: "#9a9ab8", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              {/* 260px so the 180px card banners at the board's
-                  edges end before the log starts and never cover it — and so the log
+              {/* 42cqw so the 180px card banners at the board's edges end
+                  before the log starts and never cover it — and so the log
                   fits in one half of the centre cell, parked opposite the
-                  open deed (deed-log-overlap.md: left deed → log right,
-                  right deed → log left; 17px lane gap at a 600px board).
-                  The log scrolls internally (newest on top in white) so
-                  older lines stay reachable without pushing the dice/buttons
-                  or scrolling the page. */}
-              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 260, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", position: "relative", zIndex: 26, alignSelf: selTile ? (deedSide(selTile.id) === "left" ? "flex-end" : "flex-start") : undefined }}>
+                  open deed (deed-log-lanes.md: left deed → log right,
+                  right deed → log left; lanes now scale with the board, so
+                  the gap holds at any viewport). The log scrolls internally
+                  (newest on top in white) so older lines stay reachable
+                  without pushing the dice/buttons or scrolling the page. */}
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: "42cqw", flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", position: "relative", zIndex: 26, alignSelf: selTile ? (deedSide(selTile.id) === "left" ? "flex-end" : "flex-start") : undefined }}>
                 {game.log.slice(0, 30).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
                   // Long lines wrap onto a second line instead of being cut
@@ -4021,14 +4053,15 @@ export default function Page() {
                 })}
               </div>
             </div>          ), true)}
-            {/* Deed card — Richup style: a floating pop-up next to the clicked tile (no X, closes by clicking another tile or elsewhere). Translucent dark card with a backdrop blur so the board shows through blurred behind it, like Richup's San Francisco card. */}
+            {/* Deed card — Richup style: a floating pop-up next to the clicked tile. Solid dark card (Richup's settled deed is opaque — deed-log-lanes.md; the old 0.85 alpha let the log/board ghost through). Closes by clicking the same tile again, the ✕, another tile, or elsewhere; Escape also works. */}
             {selTile && selState && (
               <>
                 <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.22)", zIndex: 24, pointerEvents: "none" }} />
-                <div className="deed-card-pop" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", ...deedPosition(selTile.id), background: "rgba(30, 30, 66, 0.85)", backdropFilter: "blur(10px)", WebkitBackdropFilter: "blur(10px)", border: "1px solid #2c2c5e", borderRadius: 12, color: "#eef1f8", zIndex: 25, boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
+                <div className="deed-card-pop" onClick={(e) => e.stopPropagation()} style={{ position: "absolute", ...deedPosition(selTile.id), background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 12, color: "#eef1f8", zIndex: 25, boxShadow: "0 8px 24px rgba(0,0,0,0.55)" }}>
                   {/* Richup's deed card has NO set-colour header band — just the
                       dark card and the property name in large white bold. */}
-                  <div style={{ color: "#fff", padding: "14px 10px 2px", textAlign: "center" }}>
+                  <div style={{ color: "#fff", padding: "14px 10px 2px", textAlign: "center", position: "relative" }}>
+                    <button onClick={() => setSelectedTile(null)} aria-label="Close deed" style={{ position: "absolute", top: 4, right: 6, background: "none", border: "none", color: "#9a9ab8", fontSize: 15, fontWeight: 800, padding: "2px 6px", cursor: "pointer" }}>✕</button>
                     <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{displayTileName(selTile.name)}</div>
                   </div>
                   <div style={{ padding: 10, fontSize: 13, overflowWrap: "break-word" }}>
@@ -4713,7 +4746,10 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
 }) {
   const [left, setLeft] = useState(AUCTION_COUNTDOWN);
   const lastHistory = auction.history.length;
-  useEffect(() => { setLeft(AUCTION_COUNTDOWN); }, [lastHistory]);
+  // Reset on a new bid (history grows) AND when the turn passes to the
+  // next bidder (a pass does not grow history, so without this the next
+  // bidder inherits a nearly-expired clock).
+  useEffect(() => { setLeft(AUCTION_COUNTDOWN); }, [lastHistory, auction.current]);
   // Pass 3 round-2 F1 (V4 t≈236–243s): Richup shows a transient green
   // "+$raise" beside "Current bid" on every new bid (e.g. "+$100" when the
   // bid jumps $132 → $232), fading within ~1s. raise = latest bid − the
@@ -4866,9 +4902,9 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
 // "none") and only the panel itself catches them, so the board and the
 // property list stay clickable while the modal is open (the Payment due
 // modal used to trap the player into bankruptcy).
-function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false, wide = false, pinFooter = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean; wide?: boolean; pinFooter?: boolean }) {
+function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false, wide = false, pinFooter = false, closeOnBackdrop = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean; wide?: boolean; pinFooter?: boolean; closeOnBackdrop?: boolean }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex, padding: 16, ...(nonBlocking ? { pointerEvents: "none" } : {}) }}>
+    <div onClick={closeOnBackdrop && onClose ? (e) => { if (e.target === e.currentTarget) onClose(); } : undefined} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex, padding: 16, ...(nonBlocking ? { pointerEvents: "none" } : {}) }}>
       {/* pinFooter (Board maps modal only, Rebuild 17 #2): cap the panel at the
           viewport height and lay it out as a flex column, so the caller's
           scrollable list can shrink while its footer button stays visible.
