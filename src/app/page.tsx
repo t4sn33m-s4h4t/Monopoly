@@ -1885,6 +1885,17 @@ export default function Page() {
           return;
         }
       }
+      setGame((prev) => {
+        if (!prev) return prev;
+        const ng = clone(prev);
+        // Rebuild 18: a bot declining the human's offer was shown only in
+        // the Trades panel — the game log had no line, so the decline was
+        // invisible once the notice scrolled away. Same wording as the
+        // human-decline log ("X declined a trade created by Y").
+        log(ng, `${ng.players[botId].name} declined a trade created by ${ng.players[0].name}.`);
+        ng.seq += 1;
+        return ng;
+      });
       setTradeResult(`${g.players[botId].name} declined the offer — not a fair deal for them.`);
       playDing(); // human initial offer declined outright (P2-A1 polish: was missing)
       return;
