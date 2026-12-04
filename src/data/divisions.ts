@@ -30,34 +30,76 @@ export const GROUPS: GroupDef[] = [
 //   Rio $60 [4,20,60,190,330,460] · Tel Aviv $100 [6,30,90,260,380,540]
 //   Haifa $110 [6,30,90,280,400,560] · Frankfurt $180 [14,70,190,540,760,950]
 //   Shanghai $240 [20,100,290,740,920,1100] · Manchester $300 [26,140,400,950,1150,1300]
+//   Shenzhen $220 [18,90,250,700,875,1050] (V3 deed + V4 auction — its OWN
+//   row, not Shanghai's: two cities in the same set at different prices have
+//   different tables)
+// Rebuild 16 (Pass 3, worker B): every newly measured price point has its
+// OWN table — no two distinct prices measured so far share one — so the
+// nearest-table assignments are replaced by the measured rows:
+//   Jerusalem $120 [8,40,100,300,450,600] (V3 888s) · Milan $140
+//   [10,50,150,450,625,750] (V3 934.5s) · Lyon $260 [22,110,330,800,975,1150]
+//   (V3, 4 samples; $260 price confirmed 2026) · Paris $280
+//   [25,120,350,850,1000,1200] (V2 1054s, 2026 — NOT the 2023
+//   [24,120,360,850,1025,1200]) · London $320 [30,140,440,1000,1200,1400]
+//   (V2 1011.5s, 2026, confirmed by two workers).
 // Mapping: $60→Rio, $80→Rio (tie with Tel Aviv at ±20; Rio is the classic
-// $60/$80 tier), $100→Tel Aviv, $120→Haifa, $140→Haifa (Frankfurt is
-// farther), $160/$180/$200→Frankfurt, $220/$240/$260→Shanghai,
-// $280/$300/$320/$350/$400→Manchester (nearest measured table).
+// $60/$80 tier), $100→Tel Aviv, $120→Jerusalem, $140→Milan,
+// $160/$180/$200→Frankfurt, $220→Shenzhen, $240→Shanghai, $260→Lyon,
+// $280→Paris, $300/$350/$400→Manchester, $320→London.
+// House costs are NOT per-price: they live per-group in GROUPS above
+// (Brown 50, Light Blue 50, Pink 100, Orange 100, Red 150, Yellow 150,
+// Green 200, Dark Blue 200) and already match every measured value —
+// Jerusalem $120→$50, Milan $140→$100, Lyon $260 / Paris $280→$150,
+// London $320→$200 — so no house-cost change was needed (Pass 3).
 export const RENT_LEVELS: number[][] = [
   [4, 20, 60, 190, 330, 460], // $60 — Rio
   [4, 20, 60, 190, 330, 460], // $80 — Rio
   [6, 30, 90, 260, 380, 540], // $100 — Tel Aviv
   [6, 30, 90, 260, 380, 540], // $100 — Tel Aviv
-  [6, 30, 90, 280, 400, 560], // $120 — Haifa
-  [6, 30, 90, 280, 400, 560], // $140 — Haifa
-  [6, 30, 90, 280, 400, 560], // $140 — Haifa
+  [8, 40, 100, 300, 450, 600], // $120 — Jerusalem (Pass 3, V3 888s; was Haifa)
+  [10, 50, 150, 450, 625, 750], // $140 — Milan (Pass 3, V3 934.5s; was Haifa)
+  [10, 50, 150, 450, 625, 750], // $140 — Milan (Pass 3, V3 934.5s; was Haifa)
   [14, 70, 190, 540, 760, 950], // $160 — Frankfurt
   [14, 70, 190, 540, 760, 950], // $180 — Frankfurt
   [14, 70, 190, 540, 760, 950], // $180 — Frankfurt
   [14, 70, 190, 540, 760, 950], // $200 — Frankfurt
-  [20, 100, 290, 740, 920, 1100], // $220 — Shanghai
-  [20, 100, 290, 740, 920, 1100], // $220 — Shanghai
+  [18, 90, 250, 700, 875, 1050], // $220 — Shenzhen (own row, V3+V4)
+  [18, 90, 250, 700, 875, 1050], // $220 — Shenzhen (own row, V3+V4)
   [20, 100, 290, 740, 920, 1100], // $240 — Shanghai
-  [20, 100, 290, 740, 920, 1100], // $260 — Shanghai
-  [20, 100, 290, 740, 920, 1100], // $260 — Shanghai
-  [26, 140, 400, 950, 1150, 1300], // $280 — Manchester
+  [22, 110, 330, 800, 975, 1150], // $260 — Lyon (Pass 3, V3 4 samples; was Shanghai)
+  [22, 110, 330, 800, 975, 1150], // $260 — Lyon (Pass 3, V3 4 samples; was Shanghai)
+  [25, 120, 350, 850, 1000, 1200], // $280 — Paris (Pass 3, V2 1054s 2026; was Manchester)
   [26, 140, 400, 950, 1150, 1300], // $300 — Manchester
   [26, 140, 400, 950, 1150, 1300], // $300 — Manchester
-  [26, 140, 400, 950, 1150, 1300], // $320 — Manchester
+  [30, 140, 440, 1000, 1200, 1400], // $320 — London (Pass 3, V2 1011.5s 2026; was Manchester)
   [26, 140, 400, 950, 1150, 1300], // $350 — Manchester
   [26, 140, 400, 950, 1150, 1300], // $400 — Manchester
 ];
+
+/** Rent row + house cost for an arbitrary price, using the same
+    price→row mapping as RENT_LEVELS above (M39/P2-Y3): $60/$80→Rio,
+    $100→Tel Aviv, $120→Jerusalem, $140→Milan, $160/$180/$200→Frankfurt,
+    $220→Shenzhen, $240→Shanghai, $260→Lyon, $280→Paris,
+    $300/$350/$400→Manchester, $320→London. The All
+    Divisions board needs these because its cities keep their own-division
+    price while sitting in a different group's slot (round-2 F3): the
+    slot's row/cost would be wrong for 13 of the 22 cities. Prices are
+    unique per group, so the first flattened match is the right tier;
+    an unknown price falls back to the dearest row/cost. */
+export function rentLevelsForPrice(price: number): number[] {
+  let i = 0;
+  for (const g of GROUPS) {
+    for (const p of g.prices) {
+      if (p === price) return RENT_LEVELS[i];
+      i++;
+    }
+  }
+  return RENT_LEVELS[RENT_LEVELS.length - 1];
+}
+export function houseCostForPrice(price: number): number {
+  for (const g of GROUPS) if (g.prices.includes(price)) return g.houseCost;
+  return GROUPS[GROUPS.length - 1].houseCost;
+}
 
 export interface Division {
   id: string;
@@ -312,11 +354,11 @@ export function buildBoard(div: Division): Tile[] {
     const preset = byPos.get(i);
     if (preset) { tiles.push(preset); continue; }
     switch (i) {
-      case 0: tiles.push({ id: 0, kind: "go", name: "START", sub: "Collect 200$" }); break;
+      case 0: tiles.push({ id: 0, kind: "go", name: "START", sub: "Collect $200" }); break;
       case 2: case 17: case 33: tiles.push({ id: i, kind: "treasure", name: "Treasure", sub: "Draw a card" }); break;
       case 7: case 22: case 36: tiles.push({ id: i, kind: "surprise", name: "Surprise", sub: "Draw a card" }); break;
       case 4: tiles.push({ id: 4, kind: "tax", name: "Income Tax", sub: "Pay 10% of cash", taxAmount: 200 }); break;
-      case 38: tiles.push({ id: 38, kind: "tax", name: "Luxury Tax", sub: "Pay 75$", taxAmount: 100 }); break;
+      case 38: tiles.push({ id: 38, kind: "tax", name: "Luxury Tax", sub: "Pay $75" }); break;
       case 10: tiles.push({ id: 10, kind: "jail", name: "Jail", sub: "Just Visiting" }); break;
       case 20: tiles.push({ id: 20, kind: "vacation", name: "Vacation", sub: "Free Parking" }); break;
       case 30: tiles.push({ id: 30, kind: "gotojail", name: "Go to Jail", sub: "Go directly to Jail" }); break;

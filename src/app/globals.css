@@ -79,6 +79,11 @@ a { color: #7c5cff; }
    leaves. Background + shadow only, so the name, price pill and tokens
    are never covered. */
 .tile:hover { background-color: #41417a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 0 20px rgba(124, 92, 255, 0.35); z-index: 3; }
+/* Utility tiles are teal-tinted in Richup (V0 RGB samples: Power Co
+   (30,94,116), Water Co (30,75,102) vs standard tile (73,68,97)) — a dark
+   teal body instead of the standard tile purple. */
+.tile-utility { background-color: #1d4a5e; }
+.tile-utility:hover { background-color: #2a5f78; }
 .board-rolling .tile:hover { filter: blur(2px) brightness(1.05); }
 @keyframes tokenHop {
   0% { transform: translateY(-45%) scale(1.12); }
@@ -100,6 +105,14 @@ a { color: #7c5cff; }
   75% { opacity: 1; }
   100% { opacity: 0; transform: translateY(6px); }
 }
+/* Balance delta ABOVE the balance (positive changes, Richup): fades in
+   place over 2s — no drift, it stays put above the balance (V1 9:40: the
+   +delta is static across 1s, gone by 2s). */
+@keyframes deltaFadeStatic {
+  0% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
 @keyframes tileGlow {
   0% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 16px 3px rgba(255, 255, 255, 0.35); }
   100% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0), 0 0 0 0 rgba(255, 255, 255, 0); }
@@ -119,10 +132,13 @@ a { color: #7c5cff; }
 .tile-glow { animation: tileGlow 2s ease-out forwards; }
 .log-line { animation: logIn 0.25s ease-out; }
 .delta-float { animation: deltaFade 2s ease-out forwards; }
+.delta-float-up { animation: deltaFadeStatic 2s ease-out forwards; }
 .toast-in { animation: toastIn 0.2s ease-out; }
 
 /* Surprise/Treasure card banners: Richup puts Surprise on the LEFT side of the
-   board and Treasure at the BOTTOM-RIGHT; both stay until closed with the X. */
+   board and Treasure at the BOTTOM-RIGHT. BOT banners auto-dismiss after
+   ~3s; HUMAN banners persist until closed with the X (Pass 2 correction:
+   the old comment claimed both stay until X — wrong for bot cards). */
 @keyframes cardBannerLeftIn {
   from { opacity: 0; transform: translateY(-50%) scale(0.96); }
   to { opacity: 1; transform: translateY(-50%) scale(1); }
@@ -143,6 +159,19 @@ a { color: #7c5cff; }
 
 /* Game over screen: gentle pop-in. */
 .gameover-pop { animation: popIn 0.2s ease-out; }
+
+/* Pass 3 round-2 F4 (V4 t≈2438.4–2440s): Richup staggers the winner
+   reveal ~1.4s after "and the winner is…" — the winner face + name fade
+   in later, not with the panel pop. Base opacity 0 covers the delay
+   period; the animation holds opacity 1 after it runs. */
+.winner-reveal { opacity: 0; animation: winnerFadeIn 0.4s ease-out 1.4s forwards; }
+@keyframes winnerFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .winner-reveal { opacity: 1; animation: none; }
+}
 
 /* Confetti: dense small multicoloured pieces falling top-to-bottom, drifting sideways. */
 @keyframes confettiFall {
