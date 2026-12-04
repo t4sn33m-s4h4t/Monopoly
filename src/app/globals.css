@@ -1,22 +1,441 @@
+/* ==========================================================================
+   Rebuild 19 — Richup exact values (source: ~/workspace/richup-sources/
+   ui-layout.md + sections/{board-centre,deed-modals,responsive-timers,
+   sidebar-lobby}.md). CSS values only — no Richup assets copied.
+   1rem = 1em = 16px (no html font-size is set anywhere, Richup or here).
+
+   IMPORTANT — specificity: page.tsx carries TWO inline <style> blocks
+   (lobby + game renders) defining .rich-layout / .board / .tile /
+   .board-centre .centre-log / .dice-wrap AFTER this stylesheet in the
+   document, so a plain single-class rule here would LOSE to them.
+   Rules that must beat those blocks use doubled-class selectors
+   (e.g. .tile.tile, .board.board — specificity 0,2,0 beats 0,1,0
+   regardless of source order). Rules that must beat an inline *style
+   attribute* (deed bg, banner bg, toast bg, log-line colours, delta
+   position) use !important — the only thing that beats an inline style.
+   Where page.tsx sets a value only inline and no class hook exists yet,
+   the class is defined here ready for the page.tsx worker to attach
+   (see the "JS:" notes); the CSS alone cannot reach those nodes.
+   ========================================================================== */
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; }
 body {
-  font-family: "Nunito", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  background: #0a0a1a;
-  color: #eef1f8;
+  font-family: "Nunito", "Segoe UI", sans-serif, "Segoe UI Emoji";
+  background-color: #130f1d;
+  background-image: linear-gradient(to bottom right, #130f1d, #1a0f1d);
+  background-attachment: fixed;
+  color: #fff;
+  accent-color: #6647e0;
   min-height: 100vh;
 }
 button { font-family: inherit; cursor: pointer; }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
-a { color: #7c5cff; }
+button:disabled { opacity: 0.6667; filter: grayscale(0.5); cursor: not-allowed; }
+a { color: #b3a3f0; }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #3a3a6e; border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* Real 3D dice: the cubes flip exactly once over ~2s — one full turn per
-   die (amounts come from --sx/--sy/--tx/--ty set on the cube) with hops in
-   the air and a small bounce on landing, easing out to land exactly on the
-   rolled face. Die 1 flips mostly on X, die 2 on Y. */
+/* --------------------------------------------------------------------------
+   15. Layout — 3 columns minmax(15rem,1fr) auto minmax(15rem,1fr),
+   areas "left center right", gap 1rem, padding 1rem; side panes
+   min-width 15rem. (Doubled selectors beat page.tsx's <style> blocks.)
+   -------------------------------------------------------------------------- */
+.rich-layout.rich-layout {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) auto minmax(15rem, 1fr);
+  grid-template-areas: "left center right";
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: stretch;
+  max-width: 1900px;
+  margin: 0 auto;
+  padding: 1rem;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.rich-left.rich-left {
+  grid-area: left;
+  display: flex; flex-direction: column; gap: 12px; order: 1;
+  min-width: 15rem; min-height: 0; overflow-y: auto;
+}
+.rich-centre.rich-centre {
+  grid-area: center;
+  min-width: 0; order: 2;
+  display: flex; flex-direction: column; align-items: center;
+  position: relative; min-height: 0; overflow-y: auto;
+}
+.rich-right.rich-right {
+  grid-area: right;
+  display: flex; flex-direction: column; gap: 12px; order: 3;
+  min-width: 15rem; min-height: 0; overflow-y: auto;
+}
+
+/* --------------------------------------------------------------------------
+   2. Panels — bg #29203f, radius .5em, padding 1rem;
+   header colour #9e8fc5, weight 700.
+   JS: page.tsx panels are inline-styled divs — attach .panel /
+   .panel-header there; no panel class exists in page.tsx yet.
+   -------------------------------------------------------------------------- */
+.panel {
+  background: #29203f;
+  border-radius: .5em;
+  padding: 1rem;
+}
+.panel-header {
+  color: #9e8fc5;
+  text-align: center;
+  padding: 1rem;
+  font-weight: 700;
+  line-height: 1em;
+}
+/* Player list (Richup .OtAjFXnd): max-height 33em, .875em, padding 0. */
+.player-list { max-height: 33em; font-size: .875em; padding: 0; overflow: hidden; }
+.player-row {
+  display: flex; align-items: center;
+  padding: .75em; line-height: 1em; position: relative;
+  transition: transform .4s cubic-bezier(.5,0,0,1), opacity .2s;
+}
+.player-row-self { background-color: #130f1d40; border-radius: .25em; }
+.player-name { flex-grow: 1; word-break: break-word; padding-inline-end: .5em; }
+.player-balance {
+  margin-inline-start: auto; padding-inline-end: 1em;
+  font-weight: 500; animation: .2s balancePop;
+}
+@keyframes balancePop { from { opacity: 0; } to { opacity: 1; } }
+
+/* --------------------------------------------------------------------------
+   3. Board / tiles — board natural 820px (51.25rem); corners 6.5rem,
+   centre 38.25rem (corner/edge ratio 1.53x); tile gap 0; tile radius
+   .5em; tile bg diagonal gradient #262a4c -> #2f264c; text #fff;
+   hover white overlay 5%; dimmed tiles 50% opacity.
+   NOTE: this clone's board is an 11x11 grid (corners 1.5fr, edges 1fr)
+   sized by container queries, so the corner/edge tracks stay as
+   page.tsx defines them (1.5fr ≈ 1.53x) — only the outer size, gap,
+   colours and radius are restyled here.
+   -------------------------------------------------------------------------- */
+.board.board {
+  gap: 0;
+  width: min(51.25rem, 100%);
+  max-width: min(51.25rem, 92vh);
+  background: #130f1d;
+  aspect-ratio: 1 / 1;
+}
+/* Board centre (Richup .Sf4SAw6a): bg #130f1d, radius .5em,
+   min-width/min-height 38.25rem (612px), padding calc(1em + 1rem),
+   plus a .5em solid ring of the same colour (box-shadow).
+   !important: page.tsx sets background/padding inline.
+   NOT applied: min-width/min-height 38.25rem — this clone's board is
+   container-scaled (cqw), so a 612px floor would overflow the board at
+   small widths; the centre is sized by the board grid instead. */
+.board-centre.board-centre {
+  background: #130f1d !important;
+  border-radius: .5em !important;
+  padding: calc(1em + 1rem) !important;
+  box-shadow: 0 0 0 .5em #130f1d !important;
+}
+.tile.tile {
+  background-color: #262a4c;
+  background-image: linear-gradient(to bottom right, #262a4c, #2f264c);
+  border-radius: .5em;
+  color: #fff;
+  transition: filter 0.35s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* Hover: Richup white overlay at 5% opacity (::before sits above the
+   tile background, below the tile contents which are z-index 2+). */
+.tile.tile::before {
+  content: "";
+  position: absolute; inset: 0;
+  background: #fff; opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.tile.tile:hover::before { opacity: .05; }
+/* Dimmed (non-interactive) tiles: 50% opacity. JS: mortgaged tiles are
+   currently dimmed inline at 0.55 in page.tsx — attach .tile-dimmed
+   (or change the inline value to .5) to get the exact value. */
+.tile.tile-dimmed { opacity: .5; }
+/* Tile name (Richup .LSlmqo-l): Yanone Kaffeesatz, 1.125em, weight 400,
+   line-height .75em, centred, text-shadow 0 0 .5em #262a4c, break-word.
+   JS: page.tsx renders the name in unclassed inline-styled divs —
+   attach .tile-name there. */
+.tile-name {
+  font-family: "Yanone Kaffeesatz", "Segoe UI", serif;
+  font-size: 1.125em;
+  font-weight: 400;
+  line-height: .75em;
+  text-align: center;
+  text-shadow: 0 0 .5em #262a4c;
+  word-break: break-word;
+  align-self: stretch;
+  margin-block: 1.5rem;
+}
+/* Rotation: there are NO rotation rules in this stylesheet — left/right
+   column text rotation is done in page.tsx JSX (rotated labels), which
+   the report does not contradict, so it stays as-is. */
+/* Utility tiles: Richup has no teal tile body — the tile keeps the
+   standard gradient; utility identity is the icon colour (JS). */
+.tile-utility.tile-utility {
+  background-color: #262a4c;
+  background-image: linear-gradient(to bottom right, #262a4c, #2f264c);
+}
+/* Owner wash / highlight (Richup: full-tile radial wash + inset glow,
+   no edge strip — the wash itself is JS-driven via --color-player). */
+.tile-owner-highlight {
+  box-shadow: inset 0 0 5em 1em color-mix(in srgb, var(--color-player) 75%, transparent);
+}
+@keyframes ownerPulse {
+  0% { opacity: 0; }
+  25% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.tile-owner-pulse { box-shadow: 0 0 3em .25em; animation: ownerPulse 2.5s both; }
+
+/* --------------------------------------------------------------------------
+   4. Price pill (Richup .YV19OnIY): bg #fff3, radius .25em,
+   margin .25rem, padding-block .25rem / padding-inline .5rem,
+   font-size .75em, weight 600, line-height 1em, centred in the tile's
+   bottom data area; "$" suffix via :after (number first, no space).
+   JS: page.tsx renders the pill inline (bg #707085, pill-shaped) with
+   no class — attach .price-pill there. The "240 $" format (space
+   before $) is also JS (fmtPill); Richup renders "130$" via :after.
+   -------------------------------------------------------------------------- */
+.price-pill {
+  background: #fff3;
+  border-radius: .25em;
+  margin: .25rem;
+  padding-block: .25rem;
+  padding-inline: .5rem;
+  font-size: .75em;
+  font-weight: 600;
+  line-height: 1em;
+  text-align: center;
+  color: #fff;
+}
+.price-pill::after {
+  content: "$";
+  opacity: .75;
+  margin-inline-start: .125em;
+  font-weight: 400;
+}
+
+/* --------------------------------------------------------------------------
+   5. Houses / hotel glyphs — contrast-adaptive colour (black #000 on
+   light owner colours, else white) is done by JS (glyphColor); no CSS
+   here forces a single colour. Level-change animation: container
+   scales 1.25 (enlarge) / 0.75 (shrink), transition transform .5s
+   cubic-bezier(0,0,0,1), state resets after 100ms (JS timeout).
+   -------------------------------------------------------------------------- */
+.house-pop {
+  transition: transform .5s cubic-bezier(0,0,0,1);
+  animation: housePop 0.5s cubic-bezier(0,0,0,1) both;
+  display: inline-block;
+}
+.house-pop-enlarge { transform: scale(1.25); }
+.house-pop-shrink { transform: scale(.75); }
+@keyframes housePop {
+  0% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+@keyframes popIn {
+  0% { transform: scale(0.96); }
+  60% { transform: scale(1.01); }
+  100% { transform: scale(1); }
+}
+.modal-pop { animation: popIn 0.14s ease-out; }
+
+/* --------------------------------------------------------------------------
+   6. Deed card (Richup $v): width 224px (14rem), bg #262a4c FULLY
+   OPAQUE, NO blur/backdrop-filter, radius .5em, padding 0 .5em .5em,
+   shadow 0 0 4em -1.5em #000, 0 0 .5em #00000040.
+   !important: page.tsx sets background/border/radius/shadow inline.
+   (Positioned by JS — only the box is restyled here.)
+   -------------------------------------------------------------------------- */
+.deed-card-pop.deed-card-pop {
+  width: 14rem;
+  min-width: 14rem;
+  max-width: 14rem;
+  background: #262a4c !important;
+  background-color: #262a4c !important;
+  border: none !important;
+  border-radius: .5em !important;
+  padding: 0 .5em .5em !important;
+  box-shadow: 0 0 4em -1.5em #000, 0 0 .5em #00000040 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: #fff;
+}
+@keyframes deedCardIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+.deed-card-pop { animation: deedCardIn 0.15s ease-out; }
+/* Deed internals (JS: attach these classes in page.tsx — the deed
+   rows are inline-styled today). Name: Yanone Kaffeesatz, 1.75em,
+   weight 500, centred, padding .5em .5em .25em. */
+.deed-name {
+  font-family: "Yanone Kaffeesatz", "Segoe UI", serif;
+  font-size: 1.75em;
+  font-weight: 500;
+  text-align: center;
+  padding: .5em .5em .25em;
+}
+.deed-rent-row {
+  border-radius: .25em;
+  padding: .5em .75em;
+  line-height: 1em;
+  display: flex;
+  transition: all .2s;
+  font-size: .875em;
+}
+.deed-rent-row-current { background-color: #ffffff1a; }
+.deed-rent-row-faded { opacity: .8; }
+.deed-divider { width: 33.3333%; height: 1px; opacity: .1; background: #fff; border: none; }
+.deed-mortgage-btn {
+  background-color: #bb7116;
+  background-image: linear-gradient(to top left, #bb7116, #bb9a16);
+}
+
+/* --------------------------------------------------------------------------
+   7. Card banners (Treasure/Surprise drawn) — tile-anchored tooltip
+   style: max-width 10rem, font-size 1rem (var --bonus-card-font-size
+   .875rem on stage popovers), color #fff, text-align center,
+   padding .75em 1.25em, line-height 1.25em, radius .5rem,
+   text-shadow 0 .125em .5em #0000004d,
+   shadow 0 0 4em -1.5em #000, 0 .25em .5em #00000040.
+   Treasure bg linear-gradient(45deg,#9e4c00,#ffb800);
+   Surprise bg linear-gradient(45deg,#2196f3,#cf52e4).
+   !important: page.tsx sets width/borderRadius/padding/background/
+   textAlign inline. Tile colours: Surprise tile #ff95bc, Treasure
+   tile #f2a841 (JS: the "Surprise"/"Treasure" label colours are
+   inline in page.tsx — #ff5fa2 pink today).
+   -------------------------------------------------------------------------- */
+.card-banner-left,
+.card-banner-right {
+  font-size: var(--bonus-card-font-size, 1rem);
+  color: #fff;
+  text-align: center !important;
+  padding: .75em 1.25em !important;
+  line-height: 1.25em;
+  border-radius: .5rem !important;
+  text-shadow: 0 .125em .5em #0000004d;
+  box-shadow: 0 0 4em -1.5em #000, 0 .25em .5em #00000040 !important;
+  width: auto !important;
+  max-width: 10rem !important;
+}
+.card-banner-right { background: linear-gradient(45deg, #9e4c00, #ffb800) !important; }
+.card-banner-left { background: linear-gradient(45deg, #2196f3, #cf52e4) !important; }
+.stage-popovers { --bonus-card-font-size: .875rem; z-index: 51; }
+.card-banner-close {
+  position: absolute; top: 0; right: 0; padding: .25em;
+  filter: drop-shadow(2px 4px 6px #000);
+}
+@keyframes cardBannerLeftIn {
+  from { opacity: 0; transform: translateY(-50%) scale(0.96); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+@keyframes cardBannerRightIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+.card-banner-left { animation: cardBannerLeftIn 0.25s ease-out; }
+.card-banner-right { animation: cardBannerRightIn 0.25s ease-out; }
+
+/* --------------------------------------------------------------------------
+   8. Toasts — bg #423959, color #fff, radius .5em,
+   padding 1em 1.25em (end 1.5em), width 320px, offset 16px;
+   progress bar 3px #ffffff1a; error color #feeceb bg #4b3a57;
+   warning color #fff5e6 bg #4c3e54.
+   !important: page.tsx sets background/padding/borderRadius inline.
+   NOTE: the 5000ms auto-close is JS (toastTimer in page.tsx is
+   currently 4000ms — the page.tsx worker should change it to 5000).
+   -------------------------------------------------------------------------- */
+.toast-in.toast-in {
+  background: #423959 !important;
+  color: #fff !important;
+  border-radius: .5em !important;
+  padding: 1em 1.25em !important;
+  padding-right: 1.5em !important;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  min-height: auto;
+  font: inherit;
+}
+.toast-in.toast-error { color: #feeceb !important; background: #4b3a57 !important; }
+.toast-in.toast-warning { color: #fff5e6 !important; background: #4c3e54 !important; }
+.toast-progress { height: 3px; background: #ffffff1a; }
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.toast-in { animation: toastIn 0.2s ease-out; }
+
+/* --------------------------------------------------------------------------
+   9. Turn timer — ring SVG 32x32 (1.5rem), r=13, strokeWidth 5,
+   track #ffffff1f, arc #ff9800 (orange), digits #ff9800, .875rem,
+   weight 600, tabular-nums; pill bg #29203f, radius 1.5rem,
+   padding .5rem; danger (remaining <= min(10s, 25% of total)):
+   arc/digits #f44336, pill pulses 1s infinite alternate toward
+   bg #662b3c. The ring DRAINS (stroke-dashoffset transitions
+   .5s linear).
+   JS: page.tsx's timer is all inline styles with NO class names
+   (static gold ring, white digits — a Rebuild 9 user-specified
+   look the reports contradict). These classes are ready to attach;
+   CSS alone cannot restyle the current inline timer markup.
+   Danger threshold + poll (500ms) are JS (turnLeft logic).
+   -------------------------------------------------------------------------- */
+.turn-timer {
+  background: #29203f;
+  border-radius: 1.5rem;
+  padding: .5rem;
+  gap: .625rem;
+  width: fit-content;
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  box-shadow: 0 .5rem 1.5rem -.5rem #0009;
+}
+.turn-timer-on-board {
+  position: absolute; top: 1.5rem; left: 0; right: 0;
+  margin-inline: auto; z-index: 2;
+}
+.turn-timer-ring { flex-shrink: 0; width: 1.5rem; height: 1.5rem; }
+.turn-timer-ring-track { stroke: #ffffff1f; fill: none; stroke-width: 5; }
+.turn-timer-ring-arc {
+  stroke: #ff9800; fill: none; stroke-width: 5; stroke-linecap: round;
+  transition: stroke-dashoffset .5s linear, stroke .2s cubic-bezier(.16,1,.3,1);
+}
+.turn-timer-digits {
+  font-variant-numeric: tabular-nums;
+  color: #ff9800;
+  flex-shrink: 0;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1;
+  transition: color .2s cubic-bezier(.16,1,.3,1);
+  position: relative;
+}
+.turn-timer-danger .turn-timer-ring-arc { stroke: #f44336; }
+.turn-timer-danger .turn-timer-digits { color: #f44336; }
+@keyframes timerDangerPulse { to { background: #662b3c; } }
+.turn-timer-danger { animation: timerDangerPulse 1s ease-in-out infinite alternate; }
+
+/* --------------------------------------------------------------------------
+   10. Dice — face 80px (5rem); cube transition
+   all 1s cubic-bezier(0,0,0,1); single hop up 80px (5rem),
+   0.5s cubic-bezier(.75,0,.5,1); white ground-shadow ellipse
+   opacity .3 -> .075 while rolling; rest tilt
+   rotateX(35deg) rotate(45deg); perspective 1000px.
+   - .die-flip1/2 durations changed 2s -> 1s, easing -> (0,0,0,1).
+   - The single -5rem hop is .die-hop (JS: the clone's hop is baked
+     into the dieFlip keyframes as a multi-bounce; attach .die-hop
+     to the die wrapper during a roll for the exact Richup hop).
+   - Rest tilt / face size are JS: DIE_REST in page.tsx (~-30deg/24deg
+     today) and the Die `size` prop (72 in-game today; Richup face
+     is 80px — pass size={80}).
+   - NO .board-rolling rule remains anywhere (the board-blur-on-roll
+     rule was already removed 2026-12-04; verified absent).
+   -------------------------------------------------------------------------- */
 @keyframes dieFlip1 {
   0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
   13% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.24)) rotateY(calc(var(--sy) + var(--ty) * 0.28)) translateY(-22px); }
@@ -41,135 +460,376 @@ a { color: #7c5cff; }
   96% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(2px); }
   100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
 }
-.die-flip1 { animation: dieFlip1 2s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
-/* Ground shadow under a die: shrinks and fades slightly while the die is in
-   the air, grows back and darkens as it lands — synced to the dieFlip hop
-   peaks (13/27/42/56/70/82/91/96%). The resting opacity is 1 (Rebuild 12)
-   so the little shadow is plainly visible under every die, rolling or
-   settled, on the dark board centre. */
+.die-flip1 { animation: dieFlip1 1s cubic-bezier(0,0,0,1) both; }
+.die-flip2 { animation: dieFlip2 1s cubic-bezier(0,0,0,1) both; }
+/* Richup single hop: up 5rem, .5s cubic-bezier(.75,0,.5,1). */
+.die-hop {
+  transition: transform .5s cubic-bezier(.75,0,.5,1);
+  transform: translateY(-5rem);
+}
+/* Cube / face / scene (JS: attach to Die/DieFace — today both are
+   inline-styled with the size prop; face = 5rem = 80px). */
+.die-scene { perspective: 1000px; }
+.die-cube {
+  width: 5rem; height: 5rem;
+  transform-style: preserve-3d;
+  transition: all 1s cubic-bezier(0,0,0,1);
+  position: relative;
+}
+.die-rest { transform: rotateX(35deg) rotate(45deg); }
+.die-face {
+  width: 5rem; height: 5rem;
+  background: #fff; color: #000;
+  border-radius: 1.5rem;
+  box-shadow: inset 0 0 1em .25em #d9d9d9;
+  display: grid;
+  grid-template-rows: repeat(3, 1fr);
+  grid-template-columns: repeat(3, 1fr);
+  place-items: center;
+  padding: 15%;
+}
+/* Ground shadow under a die: white ellipse, 5rem wide, opacity .3 at
+   rest, shrinking/fading to .075 while the die is in the air. */
 @keyframes dieShadow {
-  0%, 100% { transform: translateX(-50%) scale(1); opacity: 1; }
-  13% { transform: translateX(-50%) scale(0.72); opacity: 0.5; }
-  27% { transform: translateX(-50%) scale(0.9); opacity: 0.75; }
-  42% { transform: translateX(-50%) scale(0.76); opacity: 0.55; }
-  56% { transform: translateX(-50%) scale(0.92); opacity: 0.78; }
-  70% { transform: translateX(-50%) scale(0.82); opacity: 0.62; }
-  82% { transform: translateX(-50%) scale(0.96); opacity: 0.85; }
-  91% { transform: translateX(-50%) scale(0.86); opacity: 0.68; }
-  96% { transform: translateX(-50%) scale(1); opacity: 1; }
+  0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.3; }
+  13% { transform: translateX(-50%) scale(0.72); opacity: 0.15; }
+  27% { transform: translateX(-50%) scale(0.9); opacity: 0.22; }
+  42% { transform: translateX(-50%) scale(0.76); opacity: 0.075; }
+  56% { transform: translateX(-50%) scale(0.92); opacity: 0.2; }
+  70% { transform: translateX(-50%) scale(0.82); opacity: 0.12; }
+  82% { transform: translateX(-50%) scale(0.96); opacity: 0.25; }
+  91% { transform: translateX(-50%) scale(0.86); opacity: 0.1; }
+  96% { transform: translateX(-50%) scale(1); opacity: 0.3; }
 }
-.die-shadow { animation: dieShadow 2s cubic-bezier(.2,.55,.25,1) both; }
-/* Resting shadow under a settled die: the same soft ellipse, static —
-   it sits below the tilted cube's lowest point, so it stays visible.
-   Opacity 1 (Rebuild 12): the cube's lowest dip varies 0.13x–0.21x by
-   face, so a 0.9 resting opacity could read fainter on one die than
-   the other — full opacity plus the lowered shadow (bottom −0.40x)
-   evens them out for every roll. */
-.die-shadow-rest { opacity: 1; }
-/* Play-button shine (Richup landing): a diagonal white sweep that crosses
-   the button every few seconds, then rests off-screen right. */
-@keyframes btnShine {
-  0% { transform: translateX(-220%) skewX(-18deg); }
-  55%, 100% { transform: translateX(220%) skewX(-18deg); }
+.die-shadow { animation: dieShadow 1s cubic-bezier(0,0,0,1) both; }
+.die-shadow-rest { opacity: 0.3; }
+/* Dice row: two dice side by side, no gap — the 40px cube-to-cube gap
+   comes from each die's 1.25rem padding (2 x 1.25rem = 2.5rem).
+   !important: page.tsx sets gap: 28 inline on .dice-wrap. */
+.dice-wrap.dice-wrap { gap: 2.5rem !important; }
+
+/* --------------------------------------------------------------------------
+   11. Tokens — size 2rem (32px); while moving scale 1.25x + opacity
+   pulse 1 <-> .75 every .75s; landing ripple 1000ms
+   (scale 1 -> 2.925 + fade).
+   NOTE on the vertical-hop keyframes: the task said to remove the
+   CSS hop "if it is CSS-driven (the JS glide replaces it)". In THIS
+   clone there is NO JS glide — the token stepper hops tile by tile
+   and remounts the .token-hop span on every step, so the hop IS the
+   movement. Removing it would make tokens teleport per step. The
+   hop is therefore KEPT (renamed comment only); .token-moving and
+   .token-ripple below are the exact Richup classes for the page.tsx
+   worker to use if a glide is added. Token size is the FaceToken
+   `size` prop (cqw) in page.tsx today — attach .token (2rem) there.
+   -------------------------------------------------------------------------- */
+.token {
+  width: 2rem; height: 2rem;
+  border-radius: 50%;
+  position: absolute; top: 0; left: 0;
 }
-.btn-shine { animation: btnShine 3.2s ease-in-out infinite; }
-/* Lobby appearance picker (Richup): while the picker is open the board
-   behind it is heavily blurred and dimmed — the blur hits the tile layer
-   only, never the picker itself. (The old board-rolling blur was removed
-   2026-12-04: while the dice roll, nothing on the board changes at all.) */
-.tile { transition: filter 0.35s ease, background-color 0.15s ease, box-shadow 0.15s ease; }
-.board-picker .tile { filter: blur(6px) brightness(0.55); }
-/* Hover highlight (Richup): the hovered tile's background turns clearly
-   lighter/brighter than its neighbours, with a soft glow — a smooth
-   ~150ms transition, no layout change, and it clears the moment the mouse
-   leaves. Background + shadow only, so the name, price pill and tokens
-   are never covered. */
-.tile:hover { background-color: #41417a; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22), 0 0 20px rgba(124, 92, 255, 0.35); z-index: 3; }
-/* Utility tiles are teal-tinted in Richup (V0 RGB samples: Power Co
-   (30,94,116), Water Co (30,75,102) vs standard tile (73,68,97)) — a dark
-   teal body instead of the standard tile purple. */
-.tile-utility { background-color: #1d4a5e; }
-.tile-utility:hover { background-color: #2a5f78; }
 @keyframes tokenHop {
   0% { transform: translateY(-45%) scale(1.12); }
   55% { transform: translateY(4%) scale(0.94, 1.06); }
   100% { transform: translateY(0) scale(1); }
 }
 .token-hop { animation: tokenHop 0.24s ease-out; display: inline-flex; }
-@keyframes popIn {
-  0% { transform: scale(0.96); }
-  60% { transform: scale(1.01); }
-  100% { transform: scale(1); }
-}
-@keyframes housePop {
-  0% { transform: scale(1.3); }
-  100% { transform: scale(1); }
-}
-@keyframes deltaFade {
-  0% { opacity: 1; transform: translateY(0); }
-  75% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(6px); }
-}
-/* Balance delta ABOVE the balance (positive changes, Richup): fades in
-   place over 2s — no drift, it stays put above the balance (V1 9:40: the
-   +delta is static across 1s, gone by 2s). */
-@keyframes deltaFadeStatic {
+@keyframes tokenPulse {
   0% { opacity: 1; }
-  75% { opacity: 1; }
-  100% { opacity: 0; }
+  50% { opacity: .75; }
+  100% { opacity: 1; }
 }
-@keyframes tileGlow {
-  0% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 16px 3px rgba(255, 255, 255, 0.35); }
-  100% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0), 0 0 0 0 rgba(255, 255, 255, 0); }
+.token-moving { transform: scale(1.25); animation: tokenPulse .75s infinite; }
+@keyframes tokenRipple {
+  from { transform: scale(1); opacity: .8; }
+  to { transform: scale(2.925); opacity: 0; }
+}
+.token-ripple { animation: tokenRipple 1000ms ease-out forwards; }
+
+/* --------------------------------------------------------------------------
+   12. Log — font-size 1.25em (fallback .875em); bottom fade gradient
+   (transparent -> #130f1d, 50% height); newest white scale 1, older
+   #cec6e1, opacity .6, scale .875, transition .2s, .5em spacing.
+   !important on colour/opacity/font-size: page.tsx sets them inline
+   per line. :first-child = newest (log is newest-first).
+   The fade is a mask on the scrolling list (bottom half fades out) —
+   equivalent to Richup's ::before gradient overlay, but it cannot
+   scroll away from the visible area.
+   JS: Richup's log lives in the LEFT panel; this clone renders it in
+   the board centre — moving it is a page.tsx job, not CSS.
+   -------------------------------------------------------------------------- */
+.board-centre .centre-log.centre-log {
+  --board-log-font-size: 1.25em;
+  font-size: var(--board-log-font-size, .875em);
+  flex: 1 1 auto; min-height: 0; flex-shrink: 1;
+  overflow-y: auto; overflow-x: hidden;
+  text-align: center;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent 100%);
+}
+.centre-log .log-line {
+  font-size: 1.25em !important;
+  transition: all .2s;
+  animation: logIn 0.25s ease-out;
+}
+.centre-log .log-line + .log-line { margin-top: .5em; }
+.centre-log .log-line:first-child {
+  color: #fff !important; opacity: 1 !important; transform: scale(1) !important;
+}
+.centre-log .log-line:not(:first-child) {
+  color: #cec6e1 !important; opacity: .6 !important; transform: scale(.875) !important;
 }
 @keyframes logIn {
   from { opacity: 0; transform: translateY(-2px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes toastIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.die-flip1 { animation: dieFlip1 2s cubic-bezier(.2,.55,.25,1) both; }
-.die-flip2 { animation: dieFlip2 2s cubic-bezier(.2,.55,.25,1) both; }
-.modal-pop { animation: popIn 0.14s ease-out; }
-.house-pop { animation: housePop 0.18s ease-out; display: inline-block; }
-.tile-glow { animation: tileGlow 2s ease-out forwards; }
 .log-line { animation: logIn 0.25s ease-out; }
-.delta-float { animation: deltaFade 2s ease-out forwards; }
-.delta-float-up { animation: deltaFadeStatic 2s ease-out forwards; }
-.toast-in { animation: toastIn 0.2s ease-out; }
 
-/* Surprise/Treasure card banners: Richup puts Surprise on the LEFT side of the
-   board and Treasure at the BOTTOM-RIGHT. BOT banners auto-dismiss after
-   ~3s; HUMAN banners persist until closed with the X (Pass 2 correction:
-   the old comment claimed both stay until X — wrong for bot cards). */
-@keyframes cardBannerLeftIn {
-  from { opacity: 0; transform: translateY(-50%) scale(0.96); }
-  to { opacity: 1; transform: translateY(-50%) scale(1); }
+/* --------------------------------------------------------------------------
+   13. Appearance picker — blobs 48px (3em), grid 4 columns,
+   gap .75em (12px), margin 1em; default blob scale .75, in-picker
+   non-taken scale .875; taken blob opacity .5, scale .5, cursor
+   not-allowed; selected blob scale 1, cursor auto, z-index 1,
+   filter drop-shadow(0 0.5em #130f1d) drop-shadow(0 0 1.5em)
+   (second drop-shadow in the blob's own colour — currentColor, so
+   the worker must set `color` to the blob colour on the element).
+   Title "Select your player appearance:" font-size 1.25em.
+   Picker overlay: absolute inset 0 over the board, z-index 10,
+   backdrop-filter blur(.375rem), bg #130f1dbf, radius .5em.
+   JS: page.tsx renders the picker inline (60px buttons, gap 18,
+   title fontSize 17) with no classes — attach these classes there.
+   The existing .board-picker .tile blur below stays: it dims/blurs
+   the board behind the picker (Richup blurs via the overlay's
+   backdrop-filter; both together match the look).
+   -------------------------------------------------------------------------- */
+.appearance-picker {
+  position: absolute; inset: 0; z-index: 10;
+  -webkit-backdrop-filter: blur(.375rem);
+  backdrop-filter: blur(.375rem);
+  background: #130f1dbf;
+  border-radius: .5em;
+  display: flex; flex-direction: column;
+  justify-content: center; align-items: center;
+  transition: opacity .2s;
 }
-@keyframes cardBannerRightIn {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
+.appearance-title { font-size: 1.25em; }
+.appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: .75em;
+  margin: 1em;
 }
-.card-banner-left { animation: cardBannerLeftIn 0.25s ease-out; }
-.card-banner-right { animation: cardBannerRightIn 0.25s ease-out; }
+.appearance-blob {
+  width: 3em; height: 3em;
+  border-radius: 3em;
+  transform: scale(.75);
+}
+.appearance-grid .appearance-blob:not(.appearance-taken) { transform: scale(.875); }
+.appearance-blob.appearance-taken {
+  opacity: .5; cursor: not-allowed; transform: scale(.5);
+}
+.appearance-blob.appearance-selected {
+  transform: scale(1); cursor: auto; z-index: 1;
+  filter: drop-shadow(0 0 .5em #130f1d) drop-shadow(0 0 1.5em currentColor);
+}
+/* Lobby appearance picker (Richup): while the picker is open the board
+   behind it is heavily blurred and dimmed — the blur hits the tile layer
+   only, never the picker itself. (The old board-rolling blur was removed
+   2026-12-04: while the dice roll, nothing on the board changes at all.) */
+.board-picker .tile { filter: blur(6px) brightness(0.55); }
 
-/* Deed card: floating pop-up next to the clicked tile. */
-@keyframes deedCardIn {
-  from { opacity: 0; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1); }
+/* --------------------------------------------------------------------------
+   14. Buttons (shared) — base color #fff, padding .75em 1em,
+   radius .25em, primary gradient linear-gradient(to top left,
+   #6647e0,#8c47e0), line-height 1em, hover white overlay 10%,
+   active scale .98; small = padding .5em .75em, font-size .875em;
+   disabled opacity .6667 + grayscale .5. Roll again = blue
+   #2196f3 -> #2161f3; Pardon = pink #cf6a87 -> #cb6acf; success
+   green #4caf50; danger red #f44336; Bankrupt #d95753 -> #d97953.
+   JS: page.tsx buttons use btnPurple/btnGhost consts + inline styles
+   (purple #8b5cf6 -> #7c3aed, 135deg — NOT Richup's gradient) with no
+   classes — attach .btn + variants there, or change the consts.
+   -------------------------------------------------------------------------- */
+.btn {
+  color: #fff;
+  padding: .75em 1em;
+  border: 0;
+  border-radius: .25em;
+  background-color: #6647e0;
+  background-image: linear-gradient(to top left, #6647e0, #8c47e0);
+  line-height: 1em;
+  font-weight: 700;
 }
-.deed-card-pop { animation: deedCardIn 0.15s ease-out; }
+.btn:hover { box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.10); }
+.btn:active { transform: scale(.98); }
+.btn-sm { padding: .5em .75em; font-size: .875em; }
+.btn:disabled, .btn[aria-disabled="true"] {
+  cursor: auto; opacity: .6667; filter: grayscale(.5); transform: none;
+}
+.btn-roll-again {
+  background-color: #2196f3;
+  background-image: linear-gradient(to top left, #2196f3, #2161f3);
+}
+.btn-pardon {
+  background-color: #cf6a87;
+  background-image: linear-gradient(to top left, #cf6a87, #cb6acf);
+}
+.btn-success {
+  background-color: #4caf50;
+  background-image: linear-gradient(to top left, #4caf50, #4caf69);
+}
+.btn-danger {
+  background-color: #f44336;
+  background-image: linear-gradient(to top left, #f44336, #f47336);
+}
+.btn-bankrupt {
+  background-color: #d95753;
+  background-image: linear-gradient(to top left, #d95753, #d97953);
+}
+/* Roll button shine (Richup): a diagonal white sweep every 3s. */
+@keyframes btnShine {
+  0% { transform: translateX(-220%) skewX(-18deg); }
+  55%, 100% { transform: translateX(220%) skewX(-18deg); }
+}
+.btn-shine { animation: btnShine 3.2s ease-in-out infinite; }
+/* Invalid-action shake: .5s ease-in-out, ±.25em horizontal. */
+@keyframes btnShake {
+  0% { transform: translate(0); }
+  20% { transform: translate(.25em); }
+  40% { transform: translate(-.25em); }
+  60% { transform: translate(.25em); }
+  80% { transform: translate(-.25em); }
+  100% { transform: translate(0); }
+}
+.btn-shake { animation: btnShake .5s ease-in-out; }
 
-/* Game over screen: gentle pop-in. */
+/* --------------------------------------------------------------------------
+   15 (cont). Responsive — Richup breakpoints: 1364px, 1108px, 600px,
+   920px, 800px, 512px, 480px, 368px. This clone previously had a
+   single 1100px breakpoint (in page.tsx's <style> blocks); it is
+   KEPT (1100 ≈ Richup's 1108) and Richup's 1364px 2-col + 600px
+   single-col reflows are ADDED here (doubled selectors beat the
+   inline <style> blocks). 920/800/512/480/368 have no matching
+   layout in this clone except the 480px toast rule below; the
+   game-over stats modal / deed-card shrink at those widths are
+   page.tsx jobs.
+   -------------------------------------------------------------------------- */
+@media (max-width: 1364px) {
+  .rich-layout.rich-layout {
+    grid-template-columns: auto minmax(15rem, 1fr);
+    grid-template-areas: "center right" "left right";
+    padding-bottom: 6.5rem;
+  }
+}
+@media (max-width: 1108px) {
+  .rich-layout.rich-layout {
+    grid-template-columns: repeat(2, calc(50% - .5rem));
+    grid-template-areas: "center center" "left right";
+  }
+}
+@media (max-width: 1100px) {
+  .rich-layout.rich-layout { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; }
+  .rich-centre.rich-centre { order: 1; width: 100%; }
+  .rich-right.rich-right { order: 2; width: 100%; }
+  .rich-left.rich-left { order: 3; width: 100%; }
+  .dice-wrap.dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; height: 120px !important; }
+}
+@media (max-width: 600px) {
+  .rich-layout.rich-layout {
+    grid-template-columns: 100%;
+    grid-template-areas: "left" "center" "right";
+  }
+}
+@media (max-width: 480px) {
+  .toast-in.toast-in { width: 100vw; max-width: 100vw; border-radius: 0 !important; }
+}
+
+/* --------------------------------------------------------------------------
+   16. Balance deltas — absolutely positioned OVER the balance,
+   font-weight 600, pointer-events none, flex centred, inset 0;
+   gain color #73f13f, loss #ff6257; animation-duration 2s;
+   gain floats up translateY(-1.5em), loss floats down
+   translateY(1.5em); opacity keyframes 0% -> 5% fade in, 75% hold,
+   100% fade out.
+   !important: page.tsx positions the deltas ABOVE/BELOW the balance
+   (bottom/top calc(100% + 2px)) with colours #4ade80/#EF4444 inline.
+   (The balance wrapper div in page.tsx IS position: relative, so
+   inset: 0 correctly covers the balance.)
+   -------------------------------------------------------------------------- */
+@keyframes deltaGain {
+  0% { opacity: 0; transform: translateY(0); }
+  5% { opacity: 1; }
+  75% { opacity: 1; transform: translateY(-1.5em); }
+  100% { opacity: 0; transform: translateY(-1.5em); }
+}
+@keyframes deltaLoss {
+  0% { opacity: 0; transform: translateY(0); }
+  5% { opacity: 1; }
+  75% { opacity: 1; transform: translateY(1.5em); }
+  100% { opacity: 0; transform: translateY(1.5em); }
+}
+.delta-float-up,
+.delta-float {
+  position: absolute !important;
+  inset: 0 !important;
+  display: flex !important;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+  font-weight: 600 !important;
+  white-space: nowrap;
+  animation-duration: 2s;
+}
+.delta-float-up { color: #73f13f !important; animation: deltaGain 2s ease-out forwards; }
+.delta-float { color: #ff6257 !important; animation: deltaLoss 2s ease-out forwards; }
+
+/* --------------------------------------------------------------------------
+   17. Host badge — gold TEXT pill, NO crown: color #daa520, inline
+   bg rgba(218,165,32,.15), radius 1em, weight 600, inline padding
+   .25em .5em, display inline-flex.
+   JS: page.tsx renders "👑 Host" inline (bg #4a3608, color #f5b942,
+   border, radius 999) with no class — attach .host-badge there and
+   drop the 👑. No crown class exists in this stylesheet (none to
+   remove); note CrownGlyph is also rendered next to the SELF name
+   in the player list (page.tsx) — that is a page.tsx removal too.
+   -------------------------------------------------------------------------- */
+.host-badge {
+  color: #daa520;
+  background-color: rgba(218, 165, 32, .15);
+  border-radius: 1em;
+  font-weight: 600;
+  padding: .25em .5em;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+/* --------------------------------------------------------------------------
+   18. Game-over overlay — absolute inset 0, z-index 50, bg #130f1ddf,
+   flex column centre, font Yanone Kaffeesatz 2em, fade-in .3s;
+   title `Game over!` 4em, line-height 1em. Confetti CSS kept as-is.
+   JS: page.tsx's overlay is inline (fixed, rgba(0,0,0,0.78), z 60,
+   h2 38px) — attach .game-over-overlay / .game-over-title there.
+   .gameover-pop / .winner-reveal below are KEPT unchanged (the
+   1.4s winner stagger was verified in earlier passes).
+   -------------------------------------------------------------------------- */
+.game-over-overlay {
+  position: absolute; inset: 0; z-index: 50;
+  background: #130f1ddf;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  font-family: "Yanone Kaffeesatz", "Segoe UI", serif;
+  font-size: 2em;
+  animation: gameOverFadeIn .3s ease-out both;
+}
+@keyframes gameOverFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.game-over-title { font-size: 4em; line-height: 1em; }
+.game-over-icon { font-size: 4em; }
+.game-over-winner-label { font-size: .75em; opacity: .75; }
+.game-over-winner-name { font-size: 2.5em; }
 .gameover-pop { animation: popIn 0.2s ease-out; }
-
-/* Pass 3 round-2 F4 (V4 t≈2438.4–2440s): Richup staggers the winner
-   reveal ~1.4s after "and the winner is…" — the winner face + name fade
-   in later, not with the panel pop. Base opacity 0 covers the delay
-   period; the animation holds opacity 1 after it runs. */
 .winner-reveal { opacity: 0; animation: winnerFadeIn 0.4s ease-out 1.4s forwards; }
 @keyframes winnerFadeIn {
   from { opacity: 0; }
@@ -179,6 +839,40 @@ a { color: #7c5cff; }
   .winner-reveal { opacity: 1; animation: none; }
 }
 
+/* --------------------------------------------------------------------------
+   Shared modal shell (Richup react-modal wrapper — for the page.tsx
+   worker; no modal classes exist in page.tsx today, modals are
+   inline-styled). Overlay: fixed inset 0, z 100, bg #000000bf,
+   padding 1rem, flex, opacity transition .2s. Box: bg #130f1d,
+   radius .5em, max-height 100%, margin auto, shadow 0 0 5em #000.
+   Title: #9e8fc5, centred, padding 0 1rem 1rem, weight 600.
+   -------------------------------------------------------------------------- */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: #000000bf; padding: 1rem;
+  display: flex; transition: opacity .2s;
+}
+.modal-box {
+  background: #130f1d; border-radius: .5em;
+  max-height: 100%; margin: auto;
+  box-shadow: 0 0 5em #000;
+  padding: 1rem;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.modal-title {
+  color: #9e8fc5; text-align: center;
+  padding: 0 1rem 1rem; font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Misc kept rules
+   -------------------------------------------------------------------------- */
+@keyframes tileGlow {
+  0% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 0 16px 3px rgba(255, 255, 255, 0.35); }
+  100% { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0), 0 0 0 0 rgba(255, 255, 255, 0); }
+}
+.tile-glow { animation: tileGlow 2s ease-out forwards; }
+
 /* Confetti: dense small multicoloured pieces falling top-to-bottom, drifting sideways. */
 @keyframes confettiFall {
   0% { transform: translate3d(0, -5vh, 0) rotate(0deg); opacity: 1; }
@@ -187,22 +881,22 @@ a { color: #7c5cff; }
 }
 .confetti-piece { position: absolute; top: -12px; animation: confettiFall 8s linear forwards; }
 
-/* Richup trade sliders: thin purple track, white round thumb. */
+/* Richup trade sliders: rail #3f3260, white round thumb 14px. */
 input[type="range"].trade-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
   height: 4px;
   border-radius: 2px;
-  background: #7c5cff;
+  background: #3f3260;
   outline: none;
   cursor: pointer;
 }
 input[type="range"].trade-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #fff;
   border: none;
@@ -210,8 +904,8 @@ input[type="range"].trade-slider::-webkit-slider-thumb {
   cursor: pointer;
 }
 input[type="range"].trade-slider::-moz-range-thumb {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: #fff;
   border: none;
@@ -221,5 +915,5 @@ input[type="range"].trade-slider::-moz-range-thumb {
 input[type="range"].trade-slider::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: #7c5cff;
+  background: #3f3260;
 }
