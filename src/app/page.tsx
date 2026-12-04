@@ -3168,7 +3168,7 @@ export default function Page() {
      footer links. Our MONOPOLY / BANGLADESH wordmark stays — no Richup logo art. */
   if (screen === "landing") {
     return (
-      <div style={{ minHeight: "100vh", background: "#130f1d", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 16px 48px", position: "relative", overflow: "hidden" }}>
+      <div style={{ minHeight: "100vh", background: "linear-gradient(to right bottom, #130f1d, #1a0f1d)", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 16px 48px", position: "relative", overflow: "hidden" }}>
         {/* Faint scattered money icons on the landing background (Richup). */}
         <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
           {[
@@ -3197,16 +3197,21 @@ export default function Page() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 18, textAlign: "center" }}>
-          <Die value={6} rolling={false} variant={1} size={90} />
+          <div style={{ position: "relative", display: "flex", alignItems: "flex-end", justifyContent: "center", marginTop: 6, marginBottom: 4 }}>
+            <div style={{ transform: "rotate(-8deg)", marginRight: -14, marginBottom: 10 }}><Die value={6} rolling={false} variant={1} size={64} /></div>
+            <div style={{ transform: "rotate(2deg)", marginRight: -14, zIndex: 1 }}><Die value={3} rolling={false} variant={2} size={64} /></div>
+            <div style={{ transform: "rotate(8deg)", marginBottom: 8 }}><Die value={4} rolling={false} variant={1} size={64} /></div>
+            <div aria-hidden style={{ position: "absolute", left: "50%", bottom: -12, transform: "translateX(-50%)", width: 210, height: 26, borderRadius: "50%", background: "radial-gradient(ellipse at center, rgba(255,255,255,0.30) 0%, rgba(255,255,255,0) 70%)" }} />
+          </div>
           <div style={{ fontSize: 54, fontWeight: 900, color: "#ffffff", letterSpacing: 2, lineHeight: 1, marginTop: 22 }}>MONOPOLY</div>
           <div style={{ fontSize: 15, letterSpacing: 10, color: "#a78bfa", fontWeight: 800, marginTop: 6 }}>BANGLADESH</div>
           <p style={{ color: "#c4b5fd", margin: "14px 0 0", fontSize: 15 }}>Rule the economy</p>
 
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 26, width: 280 }}>
-            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Your nickname..." maxLength={32} style={{ flex: 1, minWidth: 0, padding: "12px 14px", borderRadius: 10, border: "1px solid #2c2c5e", background: "#23234d", color: "#fff", fontSize: 16, textAlign: "center", fontWeight: 700 }} />
-            <button onClick={randomNickname} title="Random nickname" aria-label="Random nickname" style={{ width: 46, height: 46, flexShrink: 0, borderRadius: 10, border: "1px solid #2c2c5e", background: "#23234d", color: "#fff", fontSize: 20 }}>🎲</button>
+            <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} placeholder="Your nickname..." maxLength={32} style={{ flex: 1, minWidth: 0, padding: "12px 14px", borderRadius: 10, border: "1px solid #2c2c5e", background: "#1e1b4b", color: "#fff", fontSize: 16, textAlign: "center", fontWeight: 700 }} />
+            <button onClick={randomNickname} title="Random nickname" aria-label="Random nickname" style={{ width: 46, height: 46, flexShrink: 0, borderRadius: 10, border: "1px solid #2c2c5e", background: "#1e1b4b", color: "#fff", fontSize: 20 }}>🎲</button>
           </div>
-          <button onClick={() => enterLobby(false)} style={{ marginTop: 16, width: 280, padding: 15, fontSize: 18, fontWeight: 800, borderRadius: 10, border: "none", background: "linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)", color: "#fff" }}>» Play</button>
+          <button onClick={() => enterLobby(false)} style={{ marginTop: 16, width: 280, padding: "24px 32px", fontSize: 32, fontWeight: 800, borderRadius: 10, border: "none", background: "linear-gradient(to left top, #6647e0, #8c47e0)", color: "#fff", position: "relative", overflow: "hidden" }}><span className="btn-shine" style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: "45%", background: "linear-gradient(90deg, rgba(0,0,0,0), rgba(255,255,255,0.25) 80%, rgba(0,0,0,0))", pointerEvents: "none" }} />» Play</button>
           <div style={{ display: "flex", gap: 12, marginTop: 16, width: 280 }}>
             <button onClick={() => setShowRooms((s) => !s)} style={{ flex: 1, padding: "12px 8px", borderRadius: 10, border: "1px solid #2c2c5e", background: "#23234d", color: "#eef1f8", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>👥 All rooms</button>
             <button onClick={() => enterLobby(true)} style={{ flex: 1, padding: "12px 8px", borderRadius: 10, border: "1px solid #2c2c5e", background: "#23234d", color: "#eef1f8", fontWeight: 700, fontSize: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 7 }}>🔑 Create a private game</button>
@@ -3230,6 +3235,43 @@ export default function Page() {
               <p style={{ color: "#6f78a8", fontSize: 12, lineHeight: 1.5, margin: "10px 0 0" }}>Online rooms need a server — this version plays with bots. Create a private game to start your own room.</p>
             </div>
           )}
+        </div>
+
+        <div aria-hidden style={{ width: "100%", maxWidth: 1100, marginTop: 28, opacity: 0.5, pointerEvents: "none" }}>
+          <svg viewBox="0 0 1100 70" width="100%" height="70" preserveAspectRatio="none" style={{ display: "block" }}>
+            <g fill="#1a1430">
+              <rect x="0" y="40" width="70" height="30" />
+              <rect x="80" y="25" width="55" height="45" />
+              <rect x="145" y="45" width="80" height="25" />
+              <rect x="235" y="15" width="50" height="55" />
+              <rect x="295" y="35" width="65" height="35" />
+              <rect x="370" y="48" width="90" height="22" />
+              <rect x="470" y="20" width="60" height="50" />
+              <rect x="540" y="42" width="75" height="28" />
+              <rect x="625" y="10" width="45" height="60" />
+              <rect x="680" y="38" width="85" height="32" />
+              <rect x="775" y="28" width="55" height="42" />
+              <rect x="840" y="45" width="70" height="25" />
+              <rect x="920" y="18" width="60" height="52" />
+              <rect x="990" y="40" width="110" height="30" />
+              <path d="M 430 70 L 430 45 A 20 20 0 0 1 470 45 L 470 70 Z" />
+              <rect x="447" y="14" width="6" height="18" />
+              <rect x="766" y="20" width="8" height="50" />
+              <path d="M 762 20 A 8 8 0 0 1 778 20 Z" />
+            </g>
+            <g fill="#f5b942" opacity="0.5">
+              <rect x="90" y="32" width="5" height="6" />
+              <rect x="105" y="45" width="5" height="6" />
+              <rect x="250" y="24" width="5" height="6" />
+              <rect x="310" y="42" width="5" height="6" />
+              <rect x="485" y="30" width="5" height="6" />
+              <rect x="640" y="20" width="5" height="6" />
+              <rect x="700" y="46" width="5" height="6" />
+              <rect x="790" y="36" width="5" height="6" />
+              <rect x="935" y="28" width="5" height="6" />
+              <rect x="1010" y="48" width="5" height="6" />
+            </g>
+          </svg>
         </div>
 
         <div style={{ marginTop: 40, width: 680, maxWidth: "94vw", background: "#23234d", border: "1px solid #2c2c5e", borderRadius: 12, padding: 20 }}>

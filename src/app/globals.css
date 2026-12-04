@@ -67,6 +67,13 @@ a { color: #7c5cff; }
    the other — full opacity plus the lowered shadow (bottom −0.40x)
    evens them out for every roll. */
 .die-shadow-rest { opacity: 1; }
+/* Play-button shine (Richup landing): a diagonal white sweep that crosses
+   the button every few seconds, then rests off-screen right. */
+@keyframes btnShine {
+  0% { transform: translateX(-220%) skewX(-18deg); }
+  55%, 100% { transform: translateX(220%) skewX(-18deg); }
+}
+.btn-shine { animation: btnShine 3.2s ease-in-out infinite; }
 /* Lobby appearance picker (Richup): while the picker is open the board
    behind it is heavily blurred and dimmed — the blur hits the tile layer
    only, never the picker itself. (The old board-rolling blur was removed
