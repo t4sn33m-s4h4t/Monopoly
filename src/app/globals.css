@@ -36,41 +36,22 @@ a { color: #b3a3f0; }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* --------------------------------------------------------------------------
-   15. Layout — 3 columns minmax(15rem,1fr) auto minmax(15rem,1fr),
-   areas "left center right", gap 1rem, padding 1rem; side panes
-   min-width 15rem. (Doubled selectors beat page.tsx's <style> blocks.)
+   15. Layout — DELETED in Rebuild 20 (was: 3 columns
+   minmax(15rem,1fr) auto minmax(15rem,1fr) with grid areas).
+   ROOT CAUSE of the Rebuild 19 black-void board (live-verified
+   2026-12-04 at 1280x640): the doubled selectors (0,2,0) silently
+   beat page.tsx's inline <style> blocks (0,1,0), so the CENTRE track
+   was `auto` (Richup's value) instead of page.tsx's `2.4fr`. Richup's
+   `auto` works because its board has a definite 820px natural width;
+   this clone's board is fluid (wrapper/board width 100%, tiles in fr
+   tracks, text in cqw), so an `auto` track sizes from content and the
+   fluid content contributes ~0 — the centre track collapsed to ~0
+   and the whole board + board-centre painted as a black void (it only
+   painted at <=1108px, where the breakpoints below gave the centre a
+   definite track). page.tsx owns the layout now (1fr 2.4fr 0.8fr +
+   the <=1100px stacked layout, in both the lobby and game renders);
+   do NOT re-add layout rules here.
    -------------------------------------------------------------------------- */
-.rich-layout.rich-layout {
-  display: grid;
-  grid-template-columns: minmax(15rem, 1fr) auto minmax(15rem, 1fr);
-  grid-template-areas: "left center right";
-  grid-template-rows: minmax(0, 1fr);
-  gap: 1rem;
-  align-items: stretch;
-  max-width: 1900px;
-  margin: 0 auto;
-  padding: 1rem;
-  height: 100%;
-  min-height: 0;
-  overflow: hidden;
-}
-.rich-left.rich-left {
-  grid-area: left;
-  display: flex; flex-direction: column; gap: 12px; order: 1;
-  min-width: 15rem; min-height: 0; overflow-y: auto;
-}
-.rich-centre.rich-centre {
-  grid-area: center;
-  min-width: 0; order: 2;
-  display: flex; flex-direction: column; align-items: center;
-  position: relative; min-height: 0; overflow-y: auto;
-}
-.rich-right.rich-right {
-  grid-area: right;
-  display: flex; flex-direction: column; gap: 12px; order: 3;
-  min-width: 15rem; min-height: 0; overflow-y: auto;
-}
-
 /* --------------------------------------------------------------------------
    2. Panels — bg #29203f, radius .5em, padding 1rem;
    header colour #9e8fc5, weight 700.
@@ -703,42 +684,13 @@ a { color: #b3a3f0; }
 .btn-shake { animation: btnShake .5s ease-in-out; }
 
 /* --------------------------------------------------------------------------
-   15 (cont). Responsive — Richup breakpoints: 1364px, 1108px, 600px,
-   920px, 800px, 512px, 480px, 368px. This clone previously had a
-   single 1100px breakpoint (in page.tsx's <style> blocks); it is
-   KEPT (1100 ≈ Richup's 1108) and Richup's 1364px 2-col + 600px
-   single-col reflows are ADDED here (doubled selectors beat the
-   inline <style> blocks). 920/800/512/480/368 have no matching
-   layout in this clone except the 480px toast rule below; the
-   game-over stats modal / deed-card shrink at those widths are
-   page.tsx jobs.
+   15 (cont). Responsive — DELETED in Rebuild 20 with §15 above: the
+   1364px 2-col rule had the same `auto` centre track (same collapse),
+   and the 1108px/600px reflows were unverified Richup additions that
+   fought page.tsx's own <=1100px stacked layout. page.tsx's <style>
+   blocks own all responsive layout now. (The 480px toast rule below
+   is kept — it is unrelated to layout.)
    -------------------------------------------------------------------------- */
-@media (max-width: 1364px) {
-  .rich-layout.rich-layout {
-    grid-template-columns: auto minmax(15rem, 1fr);
-    grid-template-areas: "center right" "left right";
-    padding-bottom: 6.5rem;
-  }
-}
-@media (max-width: 1108px) {
-  .rich-layout.rich-layout {
-    grid-template-columns: repeat(2, calc(50% - .5rem));
-    grid-template-areas: "center center" "left right";
-  }
-}
-@media (max-width: 1100px) {
-  .rich-layout.rich-layout { grid-template-columns: 1fr; grid-template-rows: none; overflow-y: auto; }
-  .rich-centre.rich-centre { order: 1; width: 100%; }
-  .rich-right.rich-right { order: 2; width: 100%; }
-  .rich-left.rich-left { order: 3; width: 100%; }
-  .dice-wrap.dice-wrap { transform: scale(0.68); transform-origin: top center; margin-bottom: -20px; height: 120px !important; }
-}
-@media (max-width: 600px) {
-  .rich-layout.rich-layout {
-    grid-template-columns: 100%;
-    grid-template-areas: "left" "center" "right";
-  }
-}
 @media (max-width: 480px) {
   .toast-in.toast-in { width: 100vw; max-width: 100vw; border-radius: 0 !important; }
 }

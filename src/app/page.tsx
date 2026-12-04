@@ -4800,15 +4800,14 @@ const btnGhost: React.CSSProperties = { padding: "10px 18px", borderRadius: 8, b
     segment, and an "Ends in N…" / "Sold in N… 🔨" countdown that resets on
     every bid. The parent restarts the countdown whenever the history grows
     (i.e. on a new bid).
-    Bar (Pass 3, worker B — the ONLY auction modal on record, V4 Shenzhen
-    t≈234–250s): NOT a green draining bar. It is a FIXED-WIDTH segment
-    (~28–31px on the 2022 modal's ~205px track, ≈15%) in the CURRENT
-    LEADER's player colour — white (253,250,255) with no bids yet, orange /
-    green / pink as the leader changes — on a dark purple-grey track
-    (37,31,59). The width does NOT drain as the countdown runs. 2026
-    colour is UNVERIFIED: V1/V2/V3 have no auction modal and V0 had
-    Auction OFF, so the 2022 leader-colour behaviour is adopted as the
-    only evidence in existence.
+    Bar (Rebuild 20 — CORRECTS the Pass 3 reading): the bar FILLS
+    left-to-right in the CURRENT LEADER's player colour over the 10s
+    countdown (width = elapsed / 10s). The old V4-2022 note ("fixed
+    ~15% segment, does not drain") is superseded: live verification
+    2026-12-04 showed the fixed width stuck at ~14% at 0s and 7s into
+    the countdown while Richup's fills. Colour: white (253,250,255)
+    with no bids yet, the leader's colour once bidding starts, on the
+    dark track (37,31,59).
     Label (same V4 modal): "Ends in 9…" before the first bid, switching to
     "Sold in N…" once bidding starts. */
 function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
@@ -4885,12 +4884,15 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
       <p style={{ textAlign: "center", fontSize: 14, fontWeight: 800, color: "#7dff9a", marginTop: 8 }}>
         {auction.history.length === 0 ? `Ends in ${left}…` : `Sold in ${left}…`}
       </p>
-      {/* Leader-colour segment (Pass 3, worker B, V4 t≈234–250s): fixed
-          ~15% width in the current leader's player colour — white while
-          nobody has bid — on the dark track (37,31,59). It does not drain
-          with the countdown; it only changes colour when the leader does. */}
+      {/* Leader-colour bar (Rebuild 20): FILLS left-to-right in the
+          current leader's player colour over the 10s countdown — width
+          is the elapsed fraction (AUCTION_COUNTDOWN - left) /
+          AUCTION_COUNTDOWN. Corrects the Pass 3 "fixed ~15%" reading
+          (see the AuctionModal doc comment above). Colour is still the
+          leader's (white while nobody has bid) on the dark track
+          (37,31,59). */}
       <div style={{ height: 8, borderRadius: 999, background: "#251f3b", overflow: "hidden", margin: "6px 0 12px" }}>
-        <div style={{ height: "100%", width: "15%", background: auction.bidder !== null ? game.players[auction.bidder].color : "#fdfaff", borderRadius: 999 }} />
+        <div style={{ height: "100%", width: `${((AUCTION_COUNTDOWN - left) / AUCTION_COUNTDOWN) * 100}%`, background: auction.bidder !== null ? game.players[auction.bidder].color : "#fdfaff", borderRadius: 999 }} />
       </div>
       {auction.history.length > 0 && (
         <div style={{ maxHeight: 110, overflowY: "auto", marginBottom: 12, border: "1px solid #2b2b57", borderRadius: 8, padding: "6px 10px" }}>
