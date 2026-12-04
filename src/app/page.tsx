@@ -297,6 +297,51 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
+/** Short tile name — the single display name for a tile everywhere EXCEPT
+    the deed card title (which keeps the full name via displayTileName).
+    Used by the board label, the game log, trade rows, the properties
+    panel, the pay modal and the auction title, so the name a player sees
+    on the board is the name they see everywhere else. Long place names
+    get a short display form so they fit inside the tile; transports drop
+    their suffix ("Hazrat Shahjalal Airport" -> "Shahjalal"); taxes use
+    Richup's display names ("Earnings Tax", "Premium Tax"). Moved to
+    module scope (was inside Page) so the module-level game logic
+    (resolveLanding, liquidate, AuctionModal) can use it. */
+const TILE_SHORT: Record<string, string> = {
+  "Shahjalal Uposhohor": "Shahjalal",
+  "Mymensingh Sadar": "Mymensingh",
+  "Chattogram Port": "Ctg Port",
+  "Chapainawabganj": "Nawabganj",
+  "Kantajew Temple": "Kantajew",
+  "Rangpur Sadar": "Rangpur",
+  // Dhaka: "Karwan Bazar" (12 chars) cannot fit a 54px tile at a readable size.
+  "Karwan Bazar": "Karwan",
+};
+/** Display name for a tile: "Income Tax" is shown as "Earnings Tax"
+    and "Luxury Tax" as "Premium Tax" (Richup's labels — Premium Tax is
+    the 2026 name, V1/V2 + §23; Luxury Tax is the 2023 name, V3) — the
+    game logic still keys on the data names ("Income Tax", 10% of cash;
+    "Luxury Tax", flat $75). */
+function displayTileName(name: string): string {
+  if (name === "Income Tax") return "Earnings Tax";
+  if (name === "Luxury Tax") return "Premium Tax";
+  return name;
+}
+function tileShortName(tile: Tile): string {
+  if (tile.kind === "transport") {
+    const s = tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
+    if (s === "Hazrat Shahjalal") return "Shahjalal";
+    // Dhaka: the Green-group city is "Sadarghat", so the transport must
+    // not shorten to the same name — "Launch Terminal" is distinct on
+    // the board, in the log and in every panel. The deed card still
+    // shows the full "Sadarghat Launch Terminal" (displayTileName).
+    if (s === "Sadarghat Launch") return "Launch Terminal";
+    return s;
+  }
+  if (tile.kind === "utility") return tile.name === "Dhaka WASA" ? "WASA" : tile.name.replace(" Electricity", "");
+  return TILE_SHORT[tile.name] ?? displayTileName(tile.name);
+}
+
 function log(g: GameState, msg: string) {
   // Richup log lines never end with a period — strip one trailing ".".
   g.log = [msg.replace(/\.$/, ""), ...g.log].slice(0, 120);
@@ -376,7 +421,7 @@ function liquidate(g: GameState, pid: number, amount: number): boolean {
     const wasHotel = s.houses === 5;
     s.houses -= 1;
     p.money += Math.floor((t.houseCost ?? 0) / 2);
-    log(g, `${p.name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${t.name}.`);
+    log(g, `${p.name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${tileShortName(t)}.`);
   }
   // Then mortgage unmortgaged properties (only when the Mortgage rule is on).
   if (!g.mortgageOn) return p.money >= amount;
@@ -390,7 +435,7 @@ function liquidate(g: GameState, pid: number, amount: number): boolean {
     const t = owned.sort((a, b) => (a.price ?? 0) - (b.price ?? 0))[0];
     g.tiles[t.id].mortgaged = true;
     p.money += Math.floor((t.price ?? 0) / 2);
-    log(g, `${p.name} mortgaged ${t.name} for ${fmt(Math.floor((t.price ?? 0) / 2))}.`);
+    log(g, `${p.name} mortgaged ${tileShortName(t)} for ${fmt(Math.floor((t.price ?? 0) / 2))}.`);
   }
   return p.money >= amount;
 }
@@ -504,7 +549,7 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
   const p = g.players[pid];
   if (p.bankrupt || g.winner !== null) { g.turnPhase = "over"; return; }
   const tile = g.board[p.pos];
-  const landedName = tile.kind === "go" ? "Start" : tile.name;
+  const landedName = tile.kind === "go" ? "Start" : tileShortName(tile);
   log(g, `${p.name} landed on ${landedName}.`);
   switch (tile.kind) {
     case "go":
@@ -539,7 +584,7 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
         log(g, `${p.name} paid a ${fmt(amt)} tax.`);
         g.turnPhase = endLandingPhase(g);
       } else {
-        g.pending = { type: "pay", amount: amt, to: null, reason: tile.name, toPot: g.vacationCashOn };
+        g.pending = { type: "pay", amount: amt, to: null, reason: displayTileName(tile.name), toPot: g.vacationCashOn };
         g.turnPhase = "await";
       }
       return;
@@ -565,7 +610,7 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
       }
       if (s.owner === pid) { g.turnPhase = endLandingPhase(g); return; }
       if (s.mortgaged) {
-        log(g, `${tile.name} is mortgaged — no rent.`);
+        log(g, `${tileShortName(tile)} is mortgaged — no rent.`);
         g.turnPhase = endLandingPhase(g);
         return;
       }
@@ -596,7 +641,7 @@ function resolveLanding(g: GameState, pid: number, diceTotal: number, depth = 0)
         log(g, `${p.name} paid ${fmt(rent)} to ${g.players[s.owner].name}.`);
         g.turnPhase = endLandingPhase(g);
       } else {
-        g.pending = { type: "pay", amount: rent, to: s.owner, reason: `rent for ${tile.name}` };
+        g.pending = { type: "pay", amount: rent, to: s.owner, reason: `rent for ${tileShortName(tile)}` };
         g.turnPhase = "await";
       }
       return;
@@ -773,6 +818,11 @@ export default function Page() {
   const [tradePicking, setTradePicking] = useState(false);
   // "View trade" modal for an active trade (Trades-panel row/eye).
   const [viewTrade, setViewTrade] = useState<null | { from: number; to: number; giveTiles: number[]; getTiles: number[]; giveCash: number; getCash: number }>(null);
+  // Incoming-offer modal dismissed with the ✕ (Rebuild 17 #3): the offer
+  // stays pending — X is a neutral close, NOT a decline. Keyed by offer
+  // identity (tradeOfferKey) so a NEW offer always shows its modal; the
+  // Trades-panel row reopens the action modal (openTradeView clears this).
+  const [dismissedOffer, setDismissedOffer] = useState<string | null>(null);
   // Set while the human is editing a counter-offer to a bot's trade offer:
   // the next Send creates a pending tradeOffer back to the bot instead of
   // applying instantly. resumePhase is restored when the trade resolves.
@@ -1352,7 +1402,7 @@ export default function Page() {
       if (p.money < (t.price ?? 0)) return prev;
       p.money -= t.price ?? 0;
       g.tiles[tileId].owner = p.id;
-      log(g, `${p.name} bought ${t.name}.`);
+      log(g, `${p.name} bought ${tileShortName(t)}.`);
       g.pending = null;
       g.turnPhase = endLandingPhase(g);
       g.seq += 1;
@@ -1366,7 +1416,7 @@ export default function Page() {
     setGame((prev) => {
       if (!prev || prev.pending?.type !== "buy") return prev;
       const g = clone(prev);
-      log(g, `${g.players[g.turn].name} declined to buy ${g.board[prev.pending.tile].name} — it stays unowned.`);
+      log(g, `${g.players[g.turn].name} declined to buy ${tileShortName(g.board[prev.pending.tile])} — it stays unowned.`);
       g.pending = null;
       g.turnPhase = endLandingPhase(g);
       g.seq += 1;
@@ -1384,7 +1434,7 @@ export default function Page() {
       const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
       g.pending = { type: "auction", tile: tileId, bid: 0, bidder: null, passed: [], current: active[0], history: [] };
       g.turnPhase = "await";
-      log(g, `Auction started for ${g.board[tileId].name}.`);
+      log(g, `Auction started for ${tileShortName(g.board[tileId])}.`);
       g.seq += 1;
       return g;
     });
@@ -1397,9 +1447,9 @@ export default function Page() {
       const win = g.players[a.bidder];
       win.money -= a.bid;
       g.tiles[a.tile].owner = a.bidder;
-      log(g, `${win.name} bought ${g.board[a.tile].name} by auction for ${fmt(a.bid)}.`);
+      log(g, `${win.name} bought ${tileShortName(g.board[a.tile])} by auction for ${fmt(a.bid)}.`);
     } else {
-      log(g, `No bids — ${g.board[a.tile].name} stays with the bank.`);
+      log(g, `No bids — ${tileShortName(g.board[a.tile])} stays with the bank.`);
     }
     g.pending = null;
     g.turnPhase = endLandingPhase(g);
@@ -1433,7 +1483,7 @@ export default function Page() {
           a.bid = newBid;
           a.bidder = a.current;
           a.history.push({ bidder: a.current, amount: newBid });
-          log(g, `${bidder.name} bid ${fmt(newBid)} for ${g.board[a.tile].name}.`);
+          log(g, `${bidder.name} bid ${fmt(newBid)} for ${tileShortName(g.board[a.tile])}.`);
         }
       }
       // Advance to next player who has not passed and is not the current highest bidder.
@@ -1550,7 +1600,7 @@ export default function Page() {
       const t = g.board[tileId];
       g.players[g.turn].money -= t.houseCost ?? 0;
       g.tiles[tileId].houses += 1;
-      log(g, `${g.players[g.turn].name} bought ${g.tiles[tileId].houses === 5 ? "a hotel" : "a house"} in ${t.name}.`);
+      log(g, `${g.players[g.turn].name} bought ${g.tiles[tileId].houses === 5 ? "a hotel" : "a house"} in ${tileShortName(t)}.`);
       g.seq += 1;
       return g;
     });
@@ -1571,7 +1621,7 @@ export default function Page() {
       const wasHotel = s.houses === 5;
       s.houses -= 1;
       g.players[g.turn].money += Math.floor((t.houseCost ?? 0) / 2);
-      log(g, `${g.players[g.turn].name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${t.name}.`);
+      log(g, `${g.players[g.turn].name} destroyed ${wasHotel ? "a hotel" : "a house"} in ${tileShortName(t)}.`);
       g.seq += 1;
       return g;
     });
@@ -1589,13 +1639,13 @@ export default function Page() {
         if (s.houses > 0) return prev;
         s.mortgaged = true;
         p.money += Math.floor((t.price ?? 0) / 2);
-        log(g, `${p.name} mortgaged ${t.name} for ${fmt(Math.floor((t.price ?? 0) / 2))}.`);
+        log(g, `${p.name} mortgaged ${tileShortName(t)} for ${fmt(Math.floor((t.price ?? 0) / 2))}.`);
       } else {
         const cost = Math.floor((t.price ?? 0) * 0.55);
         if (p.money < cost) return prev;
         p.money -= cost;
         s.mortgaged = false;
-        log(g, `${p.name} lifted the mortgage of ${t.name} for ${fmt(cost)}.`);
+        log(g, `${p.name} lifted the mortgage of ${tileShortName(t)} for ${fmt(cost)}.`);
       }
       g.seq += 1;
       return g;
@@ -1616,7 +1666,7 @@ export default function Page() {
       const refund = Math.floor((t.price ?? 0) / 2);
       s.owner = null;
       g.players[g.turn].money += refund;
-      log(g, `${g.players[g.turn].name} sold ${t.name}.`);
+      log(g, `${g.players[g.turn].name} sold ${tileShortName(t)}.`);
       // Richup: a property sold back to the bank goes straight to auction —
       // but not while another decision (buy/card/pay) is pending, or the
       // auction would swallow it.
@@ -1624,7 +1674,7 @@ export default function Page() {
         const active = g.players.filter((p) => !p.bankrupt).map((p) => p.id);
         g.pending = { type: "auction", tile: tileId, bid: 0, bidder: null, passed: [], current: active[0], history: [] };
         g.turnPhase = "await";
-        log(g, `Auction started for ${t.name}.`);
+        log(g, `Auction started for ${tileShortName(t)}.`);
       }
       g.seq += 1;
       return g;
@@ -1885,6 +1935,7 @@ export default function Page() {
     });
     if (shelvedPay) setPayDismissed(false);
     if (toName) setTradeResult(invalid ? "This trade can no longer be made — the terms changed." : `${toName} accepted the trade!`);
+    setDismissedOffer(null);
     if (g0?.pending?.type === "tradeOffer" && !invalid) playDing(); // trade accepted (V0 354.05)
   }
 
@@ -1904,6 +1955,7 @@ export default function Page() {
     });
     if (shelvedPay) setPayDismissed(false);
     if (toName) setTradeResult(`${toName} declined the trade.`);
+    setDismissedOffer(null);
   }
 
   /** Open the "View trade" modal for the currently active trade (Trades
@@ -1912,7 +1964,23 @@ export default function Page() {
     const g = gameRef.current;
     const pend = g?.pending;
     if (!g || !pend || pend.type !== "tradeOffer") { showToast("This trade no longer exists."); return; }
+    // Rebuild 17 #3: an incoming offer dismissed with the ✕ reopens as the
+    // ACTION modal (Confirm/Negotiate/Decline), not the read-only view —
+    // the read-only view has no answer buttons for an incoming offer, so
+    // routing there would strand the offer with no way to answer it.
+    if (pend.to === 0) { setDismissedOffer(null); return; }
     setViewTrade({ from: pend.from, to: pend.to, giveTiles: [...pend.giveTiles], getTiles: [...pend.getTiles], giveCash: pend.giveCash, getCash: pend.getCash });
+  }
+
+  /** Neutral-close the incoming-offer "View trade" modal (Rebuild 17 #3):
+      hides the modal ONLY — no decline log, no trade state change, no
+      notice to the other party. The pending offer stays live; the
+      Trades-panel row reopens it. Deliberately silent (other modals' ✕
+      buttons play no sound either). */
+  function dismissTradeOffer() {
+    const g = gameRef.current;
+    if (!g || g.pending?.type !== "tradeOffer" || g.pending.to !== 0) return;
+    setDismissedOffer(tradeOfferKey(g.pending));
   }
 
   /** Delete one of the human's own sent trades (orange-red button in the
@@ -2663,38 +2731,7 @@ export default function Page() {
     startGame();
   }
 
-  /** Short tile name for the board (full name stays in the deed panel). Long place
-      names get a short display form so they fit inside the tile. */
-  const TILE_SHORT: Record<string, string> = {
-    "Shahjalal Uposhohor": "Shahjalal",
-    "Mymensingh Sadar": "Mymensingh",
-    "Chattogram Port": "Ctg Port",
-    "Chapainawabganj": "Nawabganj",
-    "Kantajew Temple": "Kantajew",
-    "Rangpur Sadar": "Rangpur",
-    // Dhaka: "Karwan Bazar" (12 chars) cannot fit a 54px tile at a readable size.
-    "Karwan Bazar": "Karwan",
-  };
-  /** Display name for a tile: "Income Tax" is shown as "Earnings Tax"
-      and "Luxury Tax" as "Premium Tax" (Richup's labels — Premium Tax is
-      the 2026 name, V1/V2 + §23; Luxury Tax is the 2023 name, V3) — the
-      game logic still keys on the data names ("Income Tax", 10% of cash;
-      "Luxury Tax", flat $75). */
-  function displayTileName(name: string): string {
-    if (name === "Income Tax") return "Earnings Tax";
-    if (name === "Luxury Tax") return "Premium Tax";
-    return name;
-  }
-  function tileShortName(tile: Tile): string {
-    if (tile.kind === "transport") {
-      const s = tile.name.replace(/ (Airport|Railway|Terminal|Port|Ferry|Junction|Bus Terminal)$/, "");
-      if (s === "Hazrat Shahjalal") return "Shahjalal";
-      if (s === "Sadarghat Launch") return "Sadarghat";
-      return s;
-    }
-    if (tile.kind === "utility") return tile.name === "Dhaka WASA" ? "WASA" : tile.name.replace(" Electricity", "");
-    return TILE_SHORT[tile.name] ?? displayTileName(tile.name);
-  }
+
   function tileSide(tileId: number): "top" | "bottom" | "left" | "right" | "corner" {
     const pos = boardPos(tileId);
     if (pos.row === 1 && pos.col > 1 && pos.col < 11) return "top";
@@ -2702,6 +2739,17 @@ export default function Page() {
     if (pos.col === 1 && pos.row > 1 && pos.row < 11) return "left";
     if (pos.col === 11 && pos.row > 1 && pos.row < 11) return "right";
     return "corner";
+  }
+  /** Which half of the board the open deed sits in — the centre log parks on
+      the opposite side (Richup: JFK deed left lane / log right, Milan deed
+      right lane / log below; deed-log-overlap.md). Left column and top/bottom
+      tiles left of centre (col <= 6; centrePct(6) is exactly 50%) go left;
+      right column and top/bottom tiles right of centre go right. */
+  function deedSide(tileId: number): "left" | "right" {
+    const pos = boardPos(tileId);
+    if (pos.col === 1) return "left";
+    if (pos.col === 11) return "right";
+    return pos.col <= 6 ? "left" : "right";
   }
   /** Floating deed card position (Richup): next to the clicked tile, toward the
       board centre — top-row tiles get the card below them, bottom-row above,
@@ -2723,22 +2771,24 @@ export default function Page() {
     const trackStart = (n: number) => (n === 1 ? 0 : CORNER_W + (n - 2) * EDGE_W);
     const trackWidth = (n: number) => (n === 1 || n === 11 ? CORNER_W : EDGE_W);
     const centrePct = (n: number) => ((trackStart(n) + trackWidth(n) / 2) / TOTAL_W) * 100;
-    const cx = centrePct(pos.col);
     const cy = centrePct(pos.row);
-    const leftPct = Math.min(Math.max(cx - 14, 2), 36);
     const topPct = Math.min(Math.max(cy - 20, 2), 22);
-    // Fixed 200px wide (readable at a glance) with a 62% cap for narrow
-    // screens — the old `min(140px, 62%)` was measured rendering at
-    // ~90–100px, so the width is now a plain number instead of a min()
-    // with a percentage.
-    const base: React.CSSProperties = { width: 200, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
+    // 170px wide (Richup-measured deed width, 150–170px) with a 62% cap for
+    // narrow screens — the old 200px put the deed's right edge inside the
+    // centre log's text span.
+    const base: React.CSSProperties = { width: 170, maxWidth: "62%", maxHeight: "76%", overflowY: "auto" };
     // The deed hangs off the row/column it belongs to, so it must start
     // past the corner track (12.5% of the board) even for corner tiles:
     // 13.0% = corner track + 0.5% gap. The old fixed 13% happened to
     // match, but it was never derived from the geometry.
     const clearPct = `${((CORNER_W / TOTAL_W) * 100 + 0.5).toFixed(1)}%`; // "13.0%"
-    if (pos.row === 1) return { ...base, top: clearPct, left: `${leftPct}%` };
-    if (pos.row === 11) return { ...base, bottom: clearPct, left: `${leftPct}%` };
+    // Lanes (deed-log overlap fix): the deed hugs the board edge on its
+    // tile's half instead of sitting centred under the tile — the centred
+    // `leftPct` put every top/bottom deed under the 300px centre log.
+    // Vertical anchors are unchanged.
+    const leftLane = deedSide(tileId) === "left";
+    if (pos.row === 1) return leftLane ? { ...base, top: clearPct, left: clearPct } : { ...base, top: clearPct, right: clearPct };
+    if (pos.row === 11) return leftLane ? { ...base, bottom: clearPct, left: clearPct } : { ...base, bottom: clearPct, right: clearPct };
     if (pos.col === 1) return { ...base, left: clearPct, top: `${topPct}%` };
     return { ...base, right: clearPct, top: `${topPct}%` };
   }
@@ -3625,8 +3675,10 @@ export default function Page() {
 
         {/* Board map picker — "Browse maps >" */}
         {mapModal && (
-          <Modal title="Board maps" onClose={() => setMapModal(false)}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <Modal title="Board maps" onClose={() => setMapModal(false)} pinFooter>
+            {/* Rebuild 17 #2: this list scrolls inside the panel while Done
+                stays pinned below it — see Modal's pinFooter prop. */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: "1 1 auto", minHeight: 0, overflowY: "auto" }}>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 {DIVISIONS.map((d) => (
                   <button
@@ -3667,8 +3719,8 @@ export default function Page() {
                   ))}
                 </div>
               )}
-              <button onClick={() => setMapModal(false)} style={{ ...btnPurple, width: "100%", padding: 11 }}>Done</button>
             </div>
+            <button onClick={() => setMapModal(false)} style={{ ...btnPurple, width: "100%", padding: 11, marginTop: 10, flexShrink: 0 }}>Done</button>
           </Modal>
         )}
       </div>
@@ -3827,7 +3879,7 @@ export default function Page() {
                   dice while rolling (~200px wrap), shrinking to 90px once
                   settled (~132px wrap) so the dice never cover the timer,
                   buttons, "is playing" line or log. */}
-              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 252 : 162, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease" }}>
+              <div className="dice-wrap" style={{ display: "flex", gap: 28, marginTop: 6, flexShrink: 0, height: rolling ? 252 : 162, alignItems: "center", justifyContent: "center", transition: "height 0.35s ease", position: "relative", zIndex: 26 }}>
                 <Die value={diceShow[0]} rolling={rolling} variant={1} size={rolling ? 140 : 90} spinsX={tumble.x1} spinsY={tumble.y1} />
                 <Die value={diceShow[1]} rolling={rolling} variant={2} size={rolling ? 140 : 90} spinsX={tumble.x2} spinsY={tumble.y2} />
               </div>
@@ -3936,12 +3988,15 @@ export default function Page() {
               {game.winner === null && current && !current.isBot && game.turnPhase === "await" && pending?.type === "card" && (
                 <div style={{ fontSize: 12, color: "#9a9ab8", marginTop: 2 }}>Resolve the card on screen to continue.</div>
               )}
-              {/* Narrowed to 300px so the 180px card banners at the board's
-                  edges end before the log starts and never cover it. The log
-                  scrolls internally (newest on top in white) so older lines
-                  stay reachable without pushing the dice/buttons or scrolling
-                  the page. */}
-              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 300, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", position: "relative", zIndex: 26 }}>
+              {/* 260px so the 180px card banners at the board's
+                  edges end before the log starts and never cover it — and so the log
+                  fits in one half of the centre cell, parked opposite the
+                  open deed (deed-log-overlap.md: left deed → log right,
+                  right deed → log left; 17px lane gap at a 600px board).
+                  The log scrolls internally (newest on top in white) so
+                  older lines stay reachable without pushing the dice/buttons
+                  or scrolling the page. */}
+              <div className="centre-log" style={{ marginTop: 4, width: "100%", maxWidth: 260, flex: "1 1 auto", minHeight: 0, overflowY: "auto", overflowX: "hidden", position: "relative", zIndex: 26, alignSelf: selTile ? (deedSide(selTile.id) === "left" ? "flex-end" : "flex-start") : undefined }}>
                 {game.log.slice(0, 30).map((l, i) => {
                   const dotPlayer = game.players.find((p) => l.includes(p.name));
                   // Long lines wrap onto a second line instead of being cut
@@ -3963,9 +4018,9 @@ export default function Page() {
                   {/* Richup's deed card has NO set-colour header band — just the
                       dark card and the property name in large white bold. */}
                   <div style={{ color: "#fff", padding: "14px 10px 2px", textAlign: "center" }}>
-                    <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{displayTileName(selTile.name)}</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2, overflowWrap: "break-word" }}>{displayTileName(selTile.name)}</div>
                   </div>
-                  <div style={{ padding: 12, fontSize: 13.5, overflowWrap: "break-word" }}>
+                  <div style={{ padding: 10, fontSize: 13, overflowWrap: "break-word" }}>
                     {/* Deed order (Richup, Pass 3 worker B — confirmed in 16
                         deed samples, V0/V1/V2/V3): title → [tan Mortgage
                         button, only when Mortgage ON] → rent table → ↑↓🗑
@@ -4215,7 +4270,7 @@ export default function Page() {
                     ) : (
                       <span style={{ fontSize: 13, flexShrink: 0 }}>⚡</span>
                     )}
-                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
+                    <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{tileShortName(t)}</span>
                   </div>
                 );
               })}
@@ -4286,7 +4341,7 @@ export default function Page() {
                   const canSellHouse = s.houses > 0 && (!game.evenBuildOn || t.group === undefined || Math.max(...groupTiles(game, t.group).map((id) => game.tiles[id].houses)) === s.houses);
                   return (
                     <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0", borderBottom: "1px solid #23234d" }}>
-                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{displayTileName(t.name)}{s.houses > 0 ? ` (${s.houses} ${s.houses === 5 ? "hotel" : s.houses === 1 ? "house" : "houses"})` : ""}{s.mortgaged ? " — mortgaged" : ""}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{tileShortName(t)}{s.houses > 0 ? ` (${s.houses} ${s.houses === 5 ? "hotel" : s.houses === 1 ? "house" : "houses"})` : ""}{s.mortgaged ? " — mortgaged" : ""}</span>
                       {s.houses > 0 && (
                         <button onClick={() => sellHouse(t.id)} disabled={!canSellHouse} title={canSellHouse ? `Sell a house for ${fmt(Math.floor((t.houseCost ?? 0) / 2))}` : "Even build: sell from the property with the most houses first"} style={{ ...btnPurple, padding: "6px 10px", fontSize: 12, flexShrink: 0 }}>− House (+{fmt(Math.floor((t.houseCost ?? 0) / 2))})</button>
                       )}
@@ -4331,7 +4386,7 @@ export default function Page() {
       {/* Trade offer from a bot — "View trade" style. Hidden while the
           counter-offer editor is open (Negotiate), so the two modals never
           overlap; closing the editor without sending brings it back. */}
-      {pending?.type === "tradeOffer" && pending.to === 0 && !tradeOpen && !viewTrade && (() => {
+      {pending?.type === "tradeOffer" && pending.to === 0 && !tradeOpen && !viewTrade && dismissedOffer !== tradeOfferKey(pending) && (() => {
         // Pass 2 H2: same validation as the engine (tradeTermsInvalid) —
         // ownership, houseless listed tiles, and cash. A tile that gained
         // a house since the offer was sent blocks the trade too.
@@ -4355,18 +4410,18 @@ export default function Page() {
         // on money-short; Confirm disables on any invalidity.
         const cannotNegotiate = moneyShort.length > 0;
         return (
-        <TradeModal title="View trade" onClose={declineTradeOffer}>
+        <TradeModal title="View trade" onClose={dismissTradeOffer}>
           <TradeSides
             leftName={game.players[pending.from].name}
             leftColor={game.players[pending.from].color}
             leftCash={pending.giveCash}
             leftMax={game.players[pending.from].money}
-            leftTiles={pending.giveTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+            leftTiles={pending.giveTiles.map((id) => ({ id, name: tileShortName(game.board[id]), price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
             rightName={game.players[pending.to].name}
             rightColor={game.players[pending.to].color}
             rightCash={pending.getCash}
             rightMax={game.players[pending.to].money}
-            rightTiles={pending.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+            rightTiles={pending.getTiles.map((id) => ({ id, name: tileShortName(game.board[id]), price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
           />
           {cannotMake && (
             <p style={{ fontSize: 13, color: "#EF4444", fontWeight: 700, textAlign: "center", marginTop: 12 }}>
@@ -4410,12 +4465,12 @@ export default function Page() {
             leftColor={game.players[viewTrade.from].color}
             leftCash={viewTrade.giveCash}
             leftMax={game.players[viewTrade.from].money}
-            leftTiles={viewTrade.giveTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+            leftTiles={viewTrade.giveTiles.map((id) => ({ id, name: tileShortName(game.board[id]), price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
             rightName={game.players[viewTrade.to].name}
             rightColor={game.players[viewTrade.to].color}
             rightCash={viewTrade.getCash}
             rightMax={game.players[viewTrade.to].money}
-            rightTiles={viewTrade.getTiles.map((id) => ({ id, name: game.board[id].name, price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
+            rightTiles={viewTrade.getTiles.map((id) => ({ id, name: tileShortName(game.board[id]), price: game.board[id].price ?? 0, houses: game.tiles[id].houses, kind: game.board[id].kind, group: game.board[id].group }))}
           />
           {/* Same validation as the incoming-offer modal (V0 5:57): the
               ownership line + one red money line per party that cannot
@@ -4471,12 +4526,12 @@ export default function Page() {
               leftColor={game.players[0].color}
               leftCash={tradeGiveCash}
               leftMax={game.players[0].money}
-              leftTiles={game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
+              leftTiles={game.board.filter((t) => game.tiles[t.id].owner === 0).map((t) => ({ id: t.id, name: tileShortName(t), price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
               rightName={game.players[tradeTo]?.name ?? ""}
               rightColor={game.players[tradeTo]?.color ?? "#55556e"}
               rightCash={tradeGetCash}
               rightMax={game.players[tradeTo]?.money ?? 0}
-              rightTiles={game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => ({ id: t.id, name: t.name, price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
+              rightTiles={game.board.filter((t) => game.tiles[t.id].owner === tradeTo).map((t) => ({ id: t.id, name: tileShortName(t), price: t.price ?? 0, houses: game.tiles[t.id].houses, kind: t.kind, group: t.group }))}
               selectable
               leftSelected={tradeGive}
               rightSelected={tradeGet}
@@ -4542,7 +4597,7 @@ export default function Page() {
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {game.board.filter((t) => game.tiles[t.id].owner === game.winner).map((t) => (
                       <span key={t.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: "#23234d", borderRadius: 999, padding: "4px 10px", fontSize: 12, color: "#fff", fontWeight: 700 }}>
-                        {t.name}
+                        {tileShortName(t)}
                       </span>
                     ))}
                   </div>
@@ -4690,7 +4745,7 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
     { inc: 100, label: "+$100" },
   ];
   return (
-    <Modal title={`🔨 Auction — ${game.board[auction.tile].name}`} onClose={onClose} wide>
+    <Modal title={`🔨 Auction — ${tileShortName(game.board[auction.tile])}`} onClose={onClose} wide>
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
       <p style={{ fontSize: 15, textAlign: "center" }}>
@@ -4800,12 +4855,17 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
 // "none") and only the panel itself catches them, so the board and the
 // property list stay clickable while the modal is open (the Payment due
 // modal used to trap the player into bankruptcy).
-function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false, wide = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean; wide?: boolean }) {
+function Modal({ title, children, onClose, zIndex = 50, nonBlocking = false, wide = false, pinFooter = false }: { title: string; children: React.ReactNode; onClose?: () => void; zIndex?: number; nonBlocking?: boolean; wide?: boolean; pinFooter?: boolean }) {
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex, padding: 16, ...(nonBlocking ? { pointerEvents: "none" } : {}) }}>
-      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: wide ? 640 : 420, maxWidth: "94vw", position: "relative", ...(nonBlocking ? { pointerEvents: "auto" } : {}) }}>
+      {/* pinFooter (Board maps modal only, Rebuild 17 #2): cap the panel at the
+          viewport height and lay it out as a flex column, so the caller's
+          scrollable list can shrink while its footer button stays visible.
+          Without this the panel grows past the viewport and the footer is
+          unreachable — there is no scroll container otherwise. */}
+      <div className="modal-pop" style={{ background: "#1e1e42", border: "1px solid #2c2c5e", borderRadius: 14, padding: 20, width: wide ? 640 : 420, maxWidth: "94vw", position: "relative", ...(nonBlocking ? { pointerEvents: "auto" } : {}), ...(pinFooter ? { maxHeight: "calc(100vh - 32px)", display: "flex", flexDirection: "column" } : {}) }}>
         {onClose && <button onClick={onClose} style={{ position: "absolute", top: 10, right: 10, width: 30, height: 30, borderRadius: "50%", background: "#14142e", border: "none", color: "#fff", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>✕</button>}
-        <h3 style={{ margin: "0 0 10px", color: "#fff", textAlign: "center" }}>{title}</h3>
+        <h3 style={{ margin: "0 0 10px", color: "#fff", textAlign: "center", ...(pinFooter ? { flexShrink: 0 } : {}) }}>{title}</h3>
         {children}
       </div>
     </div>
