@@ -120,7 +120,7 @@ a { color: #b3a3f0; }
   background-image: linear-gradient(to bottom right, #262a4c, #2f264c);
   border-radius: .5em;
   color: #fff;
-  transition: filter 0.35s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+  transition: opacity .2s ease, box-shadow .2s ease;
 }
 /* Hover: Richup white overlay at 5% opacity (::before sits above the
    tile background, below the tile contents which are z-index 2+). */
@@ -129,7 +129,7 @@ a { color: #b3a3f0; }
   position: absolute; inset: 0;
   background: #fff; opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s ease;
+  transition: opacity .2s ease;
 }
 .tile.tile:hover::before { opacity: .05; }
 /* Dimmed (non-interactive) tiles: 50% opacity. JS: mortgaged tiles are
@@ -218,12 +218,8 @@ a { color: #b3a3f0; }
   0% { transform: scale(1.25); }
   100% { transform: scale(1); }
 }
-@keyframes popIn {
-  0% { transform: scale(0.96); }
-  60% { transform: scale(1.01); }
-  100% { transform: scale(1); }
-}
-.modal-pop { animation: popIn 0.14s ease-out; }
+/* (Old popIn keyframes removed — modals now use modalIn in §23, Richup's
+   translateY(1em) .2s entrance.) */
 
 /* --------------------------------------------------------------------------
    6. Deed card (Richup $v): width 224px (14rem), bg #262a4c FULLY
@@ -246,11 +242,8 @@ a { color: #b3a3f0; }
   -webkit-backdrop-filter: none !important;
   color: #fff;
 }
-@keyframes deedCardIn {
-  from { opacity: 0; transform: scale(0.97); }
-  to { opacity: 1; transform: scale(1); }
-}
-.deed-card-pop { animation: deedCardIn 0.15s ease-out; }
+/* (Old deedCardIn removed — deed entrance is deedCardIn in §23:
+   .3s cubic-bezier(0,0,0,1) from scale .875.) */
 /* Deed internals (JS: attach these classes in page.tsx — the deed
    rows are inline-styled today). Name: Yanone Kaffeesatz, 1.75em,
    weight 500, centred, padding .5em .5em .25em. */
@@ -311,16 +304,8 @@ a { color: #b3a3f0; }
   position: absolute; top: 0; right: 0; padding: .25em;
   filter: drop-shadow(2px 4px 6px #000);
 }
-@keyframes cardBannerLeftIn {
-  from { opacity: 0; transform: translateY(-50%) scale(0.96); }
-  to { opacity: 1; transform: translateY(-50%) scale(1); }
-}
-@keyframes cardBannerRightIn {
-  from { opacity: 0; transform: scale(0.96); }
-  to { opacity: 1; transform: scale(1); }
-}
-.card-banner-left { animation: cardBannerLeftIn 0.25s ease-out; }
-.card-banner-right { animation: cardBannerRightIn 0.25s ease-out; }
+/* (Old cardBannerLeftIn/RightIn removed — banner entrances are in §23:
+   .3s cubic-bezier(0,0,0,1) from scale .875.) */
 
 /* --------------------------------------------------------------------------
    8. Toasts — bg #423959, color #fff, radius .5em,
@@ -407,42 +392,17 @@ a { color: #b3a3f0; }
    0.5s cubic-bezier(.75,0,.5,1); white ground-shadow ellipse
    opacity .3 -> .075 while rolling; rest tilt
    rotateX(35deg) rotate(45deg); perspective 1000px.
-   - .die-flip1/2 durations changed 2s -> 1s, easing -> (0,0,0,1).
-   - The single -5rem hop is .die-hop (JS: the clone's hop is baked
-     into the dieFlip keyframes as a multi-bounce; attach .die-hop
-     to the die wrapper during a roll for the exact Richup hop).
-   - Rest tilt / face size are JS: DIE_REST in page.tsx (~-30deg/24deg
-     today) and the Die `size` prop (72 in-game today; Richup face
-     is 80px — pass size={80}).
+   - The old dieFlip1/2 multi-bounce keyframes were DEAD CSS and
+     are deleted (exact-files pass) — the tumble is the cube's
+     transition, and the single -5rem hop is .die-hop on the scene.
+   - Rest tilt / face size are JS: DIE_REST in page.tsx and the Die
+     `size` prop (80 in-game, Richup's face size).
    - NO .board-rolling rule remains anywhere (the board-blur-on-roll
      rule was already removed 2026-12-04; verified absent).
    -------------------------------------------------------------------------- */
-@keyframes dieFlip1 {
-  0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
-  13% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.24)) rotateY(calc(var(--sy) + var(--ty) * 0.28)) translateY(-22px); }
-  27% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.42)) rotateY(calc(var(--sy) + var(--ty) * 0.47)) translateY(-6px); }
-  42% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.58)) rotateY(calc(var(--sy) + var(--ty) * 0.62)) translateY(-18px); }
-  56% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.72)) rotateY(calc(var(--sy) + var(--ty) * 0.76)) translateY(-4px); }
-  70% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.84)) rotateY(calc(var(--sy) + var(--ty) * 0.87)) translateY(-12px); }
-  82% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.93)) rotateY(calc(var(--sy) + var(--ty) * 0.94)) translateY(-2px); }
-  91% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.98)) rotateY(calc(var(--sy) + var(--ty) * 0.98)) translateY(-7px); }
-  96% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(2px); }
-  100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
-}
-@keyframes dieFlip2 {
-  0% { transform: rotateX(var(--sx)) rotateY(var(--sy)) translateY(0); }
-  15% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.3)) rotateY(calc(var(--sy) + var(--ty) * 0.22)) translateY(-16px); }
-  30% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.5)) rotateY(calc(var(--sy) + var(--ty) * 0.44)) translateY(-4px); }
-  45% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.64)) rotateY(calc(var(--sy) + var(--ty) * 0.6)) translateY(-20px); }
-  60% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.78)) rotateY(calc(var(--sy) + var(--ty) * 0.74)) translateY(-6px); }
-  74% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.88)) rotateY(calc(var(--sy) + var(--ty) * 0.86)) translateY(-10px); }
-  85% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.95)) rotateY(calc(var(--sy) + var(--ty) * 0.95)) translateY(-2px); }
-  92% { transform: rotateX(calc(var(--sx) + var(--tx) * 0.99)) rotateY(calc(var(--sy) + var(--ty) * 0.99)) translateY(-6px); }
-  96% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(2px); }
-  100% { transform: rotateX(calc(var(--sx) + var(--tx))) rotateY(calc(var(--sy) + var(--ty))) translateY(0); }
-}
-.die-flip1 { animation: dieFlip1 1s cubic-bezier(0,0,0,1) both; }
-.die-flip2 { animation: dieFlip2 1s cubic-bezier(0,0,0,1) both; }
+/* (Old dieFlip1/2 keyframes removed — DEAD CSS: the dice tumble is the
+   cube's `transition: all 1s cubic-bezier(0,0,0,1)` in .die-cube, and
+   .die-flip1/.die-flip2 were never attached in page.tsx.) */
 /* Richup single hop: up 5rem, .5s cubic-bezier(.75,0,.5,1). */
 .die-hop {
   transition: transform .5s cubic-bezier(.75,0,.5,1);
@@ -492,15 +452,10 @@ a { color: #b3a3f0; }
 /* --------------------------------------------------------------------------
    11. Tokens — size 2rem (32px); while moving scale 1.25x + opacity
    pulse 1 <-> .75 every .75s; landing ripple 1000ms
-   (scale 1 -> 2.925 + fade).
-   NOTE on the vertical-hop keyframes: the task said to remove the
-   CSS hop "if it is CSS-driven (the JS glide replaces it)". In THIS
-   clone there is NO JS glide — the token stepper hops tile by tile
-   and remounts the .token-hop span on every step, so the hop IS the
-   movement. Removing it would make tokens teleport per step. The
-   hop is therefore KEPT (renamed comment only); .token-moving and
-   .token-ripple below are the exact Richup classes for the page.tsx
-   worker to use if a glide is added. Token size is the FaceToken
+   (scale 1 -> 2.925 + fade, two animations — see §22).
+   The old per-step CSS hop (.token-hop) is REMOVED: tokens now glide
+   tile-to-tile in page.tsx (300ms rAF, Richup's cubic-bezier(0.1,0,0,1)
+   easing) and the hop class was unused. Token size is the FaceToken
    `size` prop (cqw) in page.tsx today — attach .token (2rem) there.
    -------------------------------------------------------------------------- */
 .token {
@@ -508,23 +463,14 @@ a { color: #b3a3f0; }
   border-radius: 50%;
   position: absolute; top: 0; left: 0;
 }
-@keyframes tokenHop {
-  0% { transform: translateY(-45%) scale(1.12); }
-  55% { transform: translateY(4%) scale(0.94, 1.06); }
-  100% { transform: translateY(0) scale(1); }
-}
-.token-hop { animation: tokenHop 0.24s ease-out; display: inline-flex; }
 @keyframes tokenPulse {
   0% { opacity: 1; }
   50% { opacity: .75; }
   100% { opacity: 1; }
 }
 .token-moving { transform: scale(1.25); animation: tokenPulse .75s infinite; }
-@keyframes tokenRipple {
-  from { transform: scale(1); opacity: .8; }
-  to { transform: scale(2.925); opacity: 0; }
-}
-.token-ripple { animation: tokenRipple 1000ms ease-out forwards; }
+/* (Old single-animation tokenRipple removed — the ripple is two
+   animations in §22, exactly as in Richup.) */
 
 /* --------------------------------------------------------------------------
    12. Log — font-size 1.25em (fallback .875em); bottom fade gradient
@@ -668,10 +614,10 @@ a { color: #b3a3f0; }
 }
 /* Roll button shine (Richup): a diagonal white sweep every 3s. */
 @keyframes btnShine {
-  0% { transform: translateX(-220%) skewX(-18deg); }
-  55%, 100% { transform: translateX(220%) skewX(-18deg); }
+  0%, 66.6667% { transform: translateX(-220%) skewX(-18deg); }
+  100% { transform: translateX(220%) skewX(-18deg); }
 }
-.btn-shine { animation: btnShine 3.2s ease-in-out infinite; }
+.btn-shine { animation: btnShine 3s ease-in-out infinite; }
 /* Invalid-action shake: .5s ease-in-out, ±.25em horizontal. */
 @keyframes btnShake {
   0% { transform: translate(0); }
@@ -701,24 +647,13 @@ a { color: #b3a3f0; }
    gain color #73f13f, loss #ff6257; animation-duration 2s;
    gain floats up translateY(-1.5em), loss floats down
    translateY(1.5em); opacity keyframes 0% -> 5% fade in, 75% hold,
-   100% fade out.
+   100% fade out. The two-animation split (opacity + float) lives in
+   §23 — the old combined deltaGain/deltaLoss keyframes are removed.
    !important: page.tsx positions the deltas ABOVE/BELOW the balance
    (bottom/top calc(100% + 2px)) with colours #4ade80/#EF4444 inline.
    (The balance wrapper div in page.tsx IS position: relative, so
    inset: 0 correctly covers the balance.)
    -------------------------------------------------------------------------- */
-@keyframes deltaGain {
-  0% { opacity: 0; transform: translateY(0); }
-  5% { opacity: 1; }
-  75% { opacity: 1; transform: translateY(-1.5em); }
-  100% { opacity: 0; transform: translateY(-1.5em); }
-}
-@keyframes deltaLoss {
-  0% { opacity: 0; transform: translateY(0); }
-  5% { opacity: 1; }
-  75% { opacity: 1; transform: translateY(1.5em); }
-  100% { opacity: 0; transform: translateY(1.5em); }
-}
 .delta-float-up,
 .delta-float {
   position: absolute !important;
@@ -731,8 +666,8 @@ a { color: #b3a3f0; }
   white-space: nowrap;
   animation-duration: 2s;
 }
-.delta-float-up { color: #73f13f !important; animation: deltaGain 2s ease-out forwards; }
-.delta-float { color: #ff6257 !important; animation: deltaLoss 2s ease-out forwards; }
+.delta-float-up { color: #73f13f !important; }
+.delta-float { color: #ff6257 !important; }
 
 /* --------------------------------------------------------------------------
    17. Host badge — gold TEXT pill, NO crown: color #daa520, inline
@@ -761,8 +696,8 @@ a { color: #b3a3f0; }
    title `Game over!` 4em, line-height 1em. Confetti CSS kept as-is.
    JS: page.tsx's overlay is inline (fixed, rgba(0,0,0,0.78), z 60,
    h2 38px) — attach .game-over-overlay / .game-over-title there.
-   .gameover-pop / .winner-reveal below are KEPT unchanged (the
-   1.4s winner stagger was verified in earlier passes).
+   The children slide with winnerFadeDown/Up (§24); the old
+   .gameover-pop / .winner-reveal / winnerFadeIn are removed.
    -------------------------------------------------------------------------- */
 .game-over-overlay {
   position: absolute; inset: 0; z-index: 50;
@@ -771,7 +706,7 @@ a { color: #b3a3f0; }
   align-items: center; justify-content: center;
   font-family: "Yanone Kaffeesatz", "Segoe UI", serif;
   font-size: 2em;
-  animation: gameOverFadeIn .3s ease-out both;
+  animation: gameOverFadeIn .3s both;
 }
 @keyframes gameOverFadeIn {
   from { opacity: 0; }
@@ -781,15 +716,9 @@ a { color: #b3a3f0; }
 .game-over-icon { font-size: 4em; }
 .game-over-winner-label { font-size: .75em; opacity: .75; }
 .game-over-winner-name { font-size: 2.5em; }
-.gameover-pop { animation: popIn 0.2s ease-out; }
-.winner-reveal { opacity: 0; animation: winnerFadeIn 0.4s ease-out 1.4s forwards; }
-@keyframes winnerFadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .winner-reveal { opacity: 1; animation: none; }
-}
+/* (Old .gameover-pop / .winner-reveal / winnerFadeIn removed — the
+   game-over children now slide with winnerFadeDown/Up in §24, and the
+   wrapper pop is gone; Richup's overlay has no wrapper pop.) */
 
 /* --------------------------------------------------------------------------
    Shared modal shell (Richup react-modal wrapper — for the page.tsx
@@ -868,4 +797,185 @@ input[type="range"].trade-slider::-moz-range-track {
   height: 4px;
   border-radius: 2px;
   background: #3f3260;
+}
+
+/* --------------------------------------------------------------------------
+   19. Landing hero (Richup Lobby): the hero fades in 1s
+   (uiGpTDJs, cubic-bezier(0,0,0,1)); the decorative bottom band
+   (resources/images/k1RrqHpC.png — scattered money icons over an
+   orange blob) is a ::before background, bottom-anchored, 60vw wide
+   (100vh at <=1400px), scaling in from .875 over the same 1s
+   (Lsq3CHj1). The band sits behind the content (z-index:-1) and
+   replaces our old scattered-emoji background + Dhaka skyline strip.
+   The hero dice pile bobs gently: 2s ease-in-out infinite alternate,
+   translateY(-.125em) -> translateY(.125em) (EAuGqHSX).
+   -------------------------------------------------------------------------- */
+.landing-hero {
+  position: relative;
+  z-index: 0;
+  animation: landingHeroIn 1s cubic-bezier(0,0,0,1);
+}
+@keyframes landingHeroIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.landing-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image: url(/images/landing-band.png);
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 60vw;
+  animation: landingBandIn 1s cubic-bezier(0,0,0,1);
+}
+@keyframes landingBandIn {
+  from { transform: scale(.875); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media screen and (max-width: 1400px) {
+  .landing-hero::before { background-size: 100vh; }
+}
+@keyframes heroDiceBob {
+  from { transform: translateY(-.125em); }
+  to { transform: translateY(.125em); }
+}
+.hero-dice-bob { animation: heroDiceBob 2s ease-in-out infinite alternate; }
+
+/* --------------------------------------------------------------------------
+   20. Auction bar track (Richup expansionBar): bg #ffffff1a,
+   radius 1em, height 1em, min-width 15em, overflow hidden.
+   NOTE on the fill: Richup's own fill is a full-width element that
+   slides translate(-100%) -> translate(0) over the REMAINING time
+   (animationDuration set from the countdown, restarted on each bid)
+   with a glow shadow widening 0% -> 100% over the same duration.
+   This clone keeps the width-% fill (Rebuild 20, verified live:
+   0% -> ~50% by 3s left in the leader's colour) because the
+   transform version would re-trigger on every 500ms clock tick
+   unless the duration is frozen at mount — same visible result,
+   verified mechanism. Track metrics are Richup's exact values.
+   -------------------------------------------------------------------------- */
+.auction-bar-track {
+  background: #ffffff1a;
+  border-radius: 1em;
+  height: 1em;
+  min-width: 15em;
+  overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   21. Action buttons (Richup .Oqsp9-tQ children): each button pops in
+   .3s cubic-bezier(0,0,0,1) from scale .875 when it appears.
+   Trade modal buttons row: .2s entrance with a .3s delay
+   (Ou4EcNMJ — 0% { pointer-events:none; opacity:.875 }).
+   -------------------------------------------------------------------------- */
+@keyframes actionBtnIn {
+  from { opacity: 0; transform: scale(.875); }
+  to { opacity: 1; transform: scale(1); }
+}
+.action-btn { animation: actionBtnIn .3s cubic-bezier(0,0,0,1); }
+@keyframes tradeBtnsIn {
+  from { opacity: .875; pointer-events: none; }
+  to { opacity: 1; pointer-events: auto; }
+}
+.trade-buttons-row { animation: tradeBtnsIn .2s .3s backwards; }
+
+/* --------------------------------------------------------------------------
+   22. Token appear (Richup Ug5au4D8): a token pops in .5s
+   cubic-bezier(0,0,0,1) from scale 1.5 + opacity 0 when it mounts.
+   Landing ripple (Richup gWDAc7vn + TD6as9ou): scale 1 -> 2.925 over
+   1s cubic-bezier(.16,1,.3,1), fading .75 -> 0 over .833333s starting
+   .166667s in (two animations, as in Richup).
+   -------------------------------------------------------------------------- */
+@keyframes tokenAppear {
+  from { opacity: 0; transform: scale(1.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+.token-appear { animation: tokenAppear .5s cubic-bezier(0,0,0,1); }
+@keyframes tokenRippleScale {
+  from { transform: scale(1); }
+  to { transform: scale(2.925); }
+}
+@keyframes tokenRippleFade {
+  from { opacity: .75; }
+  to { opacity: 0; }
+}
+.token-ripple {
+  animation: tokenRippleScale 1s cubic-bezier(.16,1,.3,1) forwards, tokenRippleFade .833333s cubic-bezier(.16,1,.3,1) .166667s both;
+}
+
+/* --------------------------------------------------------------------------
+   23. Modal + deed + card-banner entrances (Richup):
+   - Modal box (react-modal shell): translateY(1em) -> none, .2s.
+   - Deed card / card banner (Floating-UI tooltips): Richup's standard
+     pop-in .3s cubic-bezier(0,0,0,1) from scale .875 + opacity 0
+     (w-JUGNX4 family — the deed/banner entrance itself is not mapped
+     to a single class in the source; this is the closest documented
+     pop-in in the codebase).
+   - Balance deltas (YfEctsBw): TWO animations, as in Richup —
+     opacity 0 -> 1 (5%) -> 1 (75%) -> 0 over 2s (ease), and the float
+     translateY(0) -> -1.5em (gain) / +1.5em (loss) over 2s
+     cubic-bezier(0,.25,0,.5). The +$raise bubble in the auction uses
+     the same pair (green #73f13f).
+   -------------------------------------------------------------------------- */
+@keyframes modalIn {
+  from { transform: translateY(1em); }
+  to { transform: none; }
+}
+.modal-pop { animation: modalIn .2s; }
+@keyframes deedCardIn {
+  from { opacity: 0; transform: scale(.875); }
+  to { opacity: 1; transform: scale(1); }
+}
+.deed-card-pop { animation: deedCardIn .3s cubic-bezier(0,0,0,1); }
+@keyframes cardBannerIn {
+  from { opacity: 0; transform: scale(.875); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes cardBannerLeftIn {
+  from { opacity: 0; transform: translateY(-50%) scale(.875); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); }
+}
+.card-banner-left { animation: cardBannerLeftIn .3s cubic-bezier(0,0,0,1); }
+.card-banner-right { animation: cardBannerIn .3s cubic-bezier(0,0,0,1); }
+@keyframes deltaFade {
+  0% { opacity: 0; }
+  5% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes deltaRise {
+  from { transform: translateY(0); }
+  to { transform: translateY(-1.5em); }
+}
+@keyframes deltaFall {
+  from { transform: translateY(0); }
+  to { transform: translateY(1.5em); }
+}
+.delta-float-up { animation: deltaFade 2s ease forwards, deltaRise 2s cubic-bezier(0,.25,0,.5) forwards; }
+.delta-float { animation: deltaFade 2s ease forwards, deltaFall 2s cubic-bezier(0,.25,0,.5) forwards; }
+.raise-bubble {
+  display: inline-block;
+  color: #73f13f !important;
+  font-weight: 800;
+  margin-left: 8px;
+  white-space: nowrap;
+  animation: deltaFade 2s ease forwards, deltaRise 2s cubic-bezier(0,.25,0,.5) forwards;
+}
+
+/* --------------------------------------------------------------------------
+   24. Game-over children (Richup RlM45nZv): 1s cubic-bezier(.16,1,.3,1)
+   slides with staggered delays — first children from translateY(-2rem),
+   later children from translateY(2rem). Overlay fades .3s (ease) —
+   that rule lives on .game-over-overlay in the game-over section.
+   -------------------------------------------------------------------------- */
+@keyframes winnerFadeDown {
+  from { opacity: 0; transform: translateY(-2rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes winnerFadeUp {
+  from { opacity: 0; transform: translateY(2rem); }
+  to { opacity: 1; transform: translateY(0); }
 }

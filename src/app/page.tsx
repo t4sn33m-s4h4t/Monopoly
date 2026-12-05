@@ -3,22 +3,52 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DIVISIONS, GROUPS, buildBoard, buildClassicBoard, getDivision, rentLevelsForPrice, houseCostForPrice, CLASSIC_CITIES, CLASSIC_TREASURE_CARDS, CLASSIC_SURPRISE_CARDS, CLASSIC_TRANSPORT_RENT, CLASSIC_UTILITY_MULTIPLIERS, type ClassicCard, type Division, type Tile } from "../data/divisions";
 
-/** Real recorded sound effects (MP3) played with HTMLAudioElement — dice
-    rattle on a roll (plays exactly once per roll), a coin sound on money
-    moves, a card flick on drawing a card, a click on buttons, a low fail
-    sting on bankruptcy, a fanfare on winning. Loaded from their free CDNs
-    (Mixkit + a GitHub mirror of the Pixabay dice file) — see
-    public/sounds/README.md for sources and licences. The binary MP3s
-    cannot be pushed through the repo's text-only snapshot push, so the
-    game loads them from these URLs. */
-type SoundKind = "dice" | "coin" | "card" | "click" | "buzz" | "win";
+/** Generic UI sound (not a Richup event sound): a click on buttons.
+    Loaded from its free CDN (Mixkit "Select click", ID 900) — see
+    public/sounds/README.md. Richup's own event sounds are the exact
+    MP3 files in public/sounds/ (RICHUP_SOUNDS below), copied from the
+    user's Richup source download. */
+type SoundKind = "click";
 const SOUND_FILES: Record<SoundKind, string> = {
-  dice: "https://raw.githubusercontent.com/erikzaadi/dnd-fam-ftw/main/frontend/public/sound/sfx/dice-roll/freesound_community-rpg-dice-rolling-95182.mp3",
-  coin: "https://assets.mixkit.co/active_storage/sfx/1936/1936-preview.mp3",
-  card: "https://assets.mixkit.co/active_storage/sfx/2001/2001-preview.mp3",
   click: "https://assets.mixkit.co/active_storage/sfx/900/900-preview.mp3",
-  buzz: "https://assets.mixkit.co/active_storage/sfx/2059/2059-preview.mp3",
-  win: "https://assets.mixkit.co/active_storage/sfx/767/767-preview.mp3",
+};
+
+/** Richup's exact event sounds (see richup-sources/game-logic.md §9.2
+    for the event table). Filenames are the clean names of the MP3s in
+    public/sounds/, copied byte-for-byte from Richup's frontend bundle
+    (resources/sounds/*.mp3); more-time.mp3 is the inline base64 MP3
+    embedded in Richup's useNow bundle (the only sound with no file).
+    tradeCancel shares trade-decline.mp3 in Richup itself. */
+type RichupSound = "newTrade" | "newTradeOtherPlayers" | "tradeAccept" | "tradeDecline" | "tradeCancel" | "purchase" | "sell" | "suspended" | "prisonOut" | "cityLevelUp" | "cityLevelDown" | "generalPayment" | "generalEarn" | "bonusCard" | "yourTurn" | "bid" | "mortgage" | "mortgageLift" | "gameStarted" | "playerIn" | "playerOut" | "gameOverWin" | "gameOverLose" | "dice" | "chatIn" | "chatOut" | "chatMention" | "moreTime";
+const RICHUP_SOUNDS: Record<RichupSound, string> = {
+  newTrade: "/sounds/new-trade.mp3",
+  newTradeOtherPlayers: "/sounds/new-trade-other.mp3",
+  tradeAccept: "/sounds/trade-accept.mp3",
+  tradeDecline: "/sounds/trade-decline.mp3",
+  tradeCancel: "/sounds/trade-decline.mp3",
+  purchase: "/sounds/purchase.mp3",
+  sell: "/sounds/sell.mp3",
+  suspended: "/sounds/suspended.mp3",
+  prisonOut: "/sounds/prison-out.mp3",
+  cityLevelUp: "/sounds/city-level-up.mp3",
+  cityLevelDown: "/sounds/city-level-down.mp3",
+  generalPayment: "/sounds/general-payment.mp3",
+  generalEarn: "/sounds/general-earn.mp3",
+  bonusCard: "/sounds/bonus-card.mp3",
+  yourTurn: "/sounds/your-turn.mp3",
+  bid: "/sounds/bid.mp3",
+  mortgage: "/sounds/mortgage.mp3",
+  mortgageLift: "/sounds/mortgage-lift.mp3",
+  gameStarted: "/sounds/game-start.mp3",
+  playerIn: "/sounds/player-in.mp3",
+  playerOut: "/sounds/player-out.mp3",
+  gameOverWin: "/sounds/game-over-win.mp3",
+  gameOverLose: "/sounds/game-over-lose.mp3",
+  dice: "/sounds/dice.mp3",
+  chatIn: "/sounds/chat-in.mp3",
+  chatOut: "/sounds/chat-out.mp3",
+  chatMention: "/sounds/chat-mention.mp3",
+  moreTime: "/sounds/more-time.mp3",
 };
 
 /* ============================== Types ============================== */
@@ -321,6 +351,39 @@ function shuffle<T>(arr: T[]): T[] {
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
+}
+
+/** Cubic-bezier easing solver (the curve CSS uses for
+    `transition-timing-function`, standard Newton–Raphson + bisection
+    implementation). Richup's token glide eases with
+    cubic-bezier(0.1, 0, 0, 1) — the rAF loop below evaluates the real
+    curve instead of the old easeOutCubic approximation. */
+function cubicBezierEasing(x1: number, y1: number, x2: number, y2: number) {
+  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
+  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
+  const sampleX = (t: number) => ((ax * t + bx) * t + cx) * t;
+  const sampleY = (t: number) => ((ay * t + by) * t + cy) * t;
+  const sampleDX = (t: number) => (3 * ax * t + 2 * bx) * t + cx;
+  const solveX = (x: number) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const err = sampleX(t) - x;
+      if (Math.abs(err) < 1e-6) return t;
+      const d = sampleDX(t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= err / d;
+    }
+    let lo = 0, hi = 1;
+    t = x;
+    while (lo < hi) {
+      const v = sampleX(t);
+      if (Math.abs(v - x) < 1e-6) return t;
+      if (x > v) lo = t; else hi = t;
+      t = (lo + hi) / 2;
+    }
+    return t;
+  };
+  return (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : sampleY(solveX(x)));
 }
 
 /** Short tile name — the single display name for a tile everywhere EXCEPT
@@ -983,8 +1046,8 @@ export default function Page() {
   const [volume, setVolume] = useState(1);
   const volumeRef = useRef(1);
   const [volOpen, setVolOpen] = useState(false);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const soundEls = useRef<Partial<Record<SoundKind, HTMLAudioElement>>>({});
+  const richupEls = useRef<Partial<Record<RichupSound, HTMLAudioElement>>>({});
   useEffect(() => {
     const unlock = () => {
       (Object.keys(SOUND_FILES) as SoundKind[]).forEach((k) => {
@@ -992,6 +1055,13 @@ export default function Page() {
           const el = new Audio(SOUND_FILES[k]);
           el.preload = "auto";
           soundEls.current[k] = el;
+        }
+      });
+      (Object.keys(RICHUP_SOUNDS) as RichupSound[]).forEach((k) => {
+        if (!richupEls.current[k]) {
+          const el = new Audio(RICHUP_SOUNDS[k]);
+          el.preload = "auto";
+          richupEls.current[k] = el;
         }
       });
     };
@@ -1112,74 +1182,30 @@ export default function Page() {
         el.preload = "auto";
         soundEls.current[kind] = el;
       }
-      if (kind === "dice") el.loop = true; // looped: the 0.792s clip must span the ~2s roll AND the token hops
       el.volume = volumeRef.current;
       el.currentTime = 0;
       void el.play().catch(() => undefined);
     } catch { /* audio unavailable — stay silent */ }
   }
-  /** R19: compact Web Audio synth for Richup's event sounds — NO Richup
-      MP3s are copied; each event is a synth approximation of the FFT-measured
-      Richup file (see richup-sources/parts/sounds-defaults.md §3), plus our
-      existing free-library MP3s where they match (coin/card/win/buzz/dice).
-      playTone(notes): one shared AudioContext, per-note gain envelope,
-      respects soundOn/volume/mute. Notes: {f: Hz, t: start offset s,
-      d: duration s, type?: OscillatorType}. */
-  type ToneNote = { f: number; t: number; d: number; type?: OscillatorType };
-  function playTone(notes: ToneNote[]) {
-    if (!soundOnRef.current || volumeRef.current <= 0) return;
-    try {
-      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return;
-      if (!audioCtxRef.current) audioCtxRef.current = new Ctx();
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") void ctx.resume();
-      const vol = volumeRef.current;
-      const total = Math.max(...notes.map((n) => n.t + n.d));
-      const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.35 * vol, ctx.currentTime + 0.02);
-      gain.gain.setValueAtTime(0.35 * vol, ctx.currentTime + Math.max(0.02, total - 0.08));
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + total);
-      gain.connect(ctx.destination);
-      for (const n of notes) {
-        const o = ctx.createOscillator();
-        o.type = n.type ?? "sine";
-        o.frequency.value = n.f;
-        o.connect(gain);
-        o.start(ctx.currentTime + n.t);
-        o.stop(ctx.currentTime + n.t + n.d);
-      }
-    } catch { /* audio unavailable — stay silent */ }
-  }
-  /** Richup event -> synth approximation (frequencies from the FFT analysis
-      in sounds-defaults.md §3; durations are the Richup files' lengths).
-      No sound for: landing on a tile in general, ending your turn, rolling
-      doubles per se, plain turn change to another player. */
-  type RichupSound = "newTrade" | "tradeAccept" | "tradeDecline" | "tradeCancel" | "purchase" | "suspended" | "prisonOut" | "cityLevelUp" | "cityLevelDown" | "generalPayment" | "generalEarn" | "bonusCard" | "yourTurn" | "bid" | "mortgage" | "mortgageLift" | "gameStarted" | "playerIn" | "playerOut" | "gameOverWin" | "gameOverLose";
+  /** Richup event sound — plays Richup's EXACT MP3 file for the event
+      (see RICHUP_SOUNDS above and game-logic.md §9.2). No synth
+      approximations anymore: each event plays its own file, exactly as
+      Richup does. No sound for: landing on a tile in general, ending
+      your turn, rolling doubles per se, plain turn change to another
+      player. */
   function playRichup(name: RichupSound) {
-    switch (name) {
-      case "newTrade": playTone([{ f: 524, t: 0, d: 0.5 }, { f: 1048, t: 0.5, d: 0.5 }]); break; // _definite: two-note octave chime C5->C6, ~1s
-      case "tradeAccept": playTone([{ f: 523, t: 0, d: 0.35 }, { f: 659, t: 0.3, d: 0.35 }, { f: 784, t: 0.6, d: 0.5 }]); break;
-      case "tradeDecline": case "tradeCancel": playTone([{ f: 330, t: 0, d: 0.4 }, { f: 262, t: 0.35, d: 0.5 }]); break; // same file in Richup
-      case "purchase": playTone([{ f: 660, t: 0, d: 0.2, type: "triangle" }, { f: 520, t: 0.2, d: 0.2, type: "triangle" }]); playSound("coin"); break;
-      case "suspended": playTone([{ f: 392, t: 0, d: 0.3 }, { f: 311, t: 0.3, d: 0.3 }, { f: 262, t: 0.6, d: 0.3 }]); break; // descending minor phrase, ~0.9s
-      case "prisonOut": playTone([{ f: 784, t: 0, d: 0.3 }, { f: 988, t: 0.25, d: 0.3 }, { f: 1176, t: 0.5, d: 0.4 }]); break;
-      case "cityLevelUp": playTone([{ f: 784, t: 0, d: 0.8 }]); break;
-      case "cityLevelDown": playTone([{ f: 636, t: 0, d: 0.7 }]); break;
-      case "generalPayment": playSound("coin"); break; // already plays on money change
-      case "generalEarn": playTone([{ f: 523, t: 0, d: 0.3 }, { f: 659, t: 0.25, d: 0.3 }, { f: 784, t: 0.5, d: 0.4 }]); break;
-      case "bonusCard": playSound("card"); break;
-      case "yourTurn": playTone([{ f: 880, t: 0, d: 0.37 }]); break;
-      case "bid": playTone([{ f: 700, t: 0, d: 0.15 }]); break;
-      case "mortgage": playTone([{ f: 220, t: 0, d: 0.6, type: "triangle" }]); break;
-      case "mortgageLift": playTone([{ f: 220, t: 0, d: 0.3, type: "triangle" }, { f: 440, t: 0.3, d: 0.4, type: "triangle" }]); break;
-      case "gameStarted": playSound("win"); break;
-      case "playerIn": playTone([{ f: 440, t: 0, d: 0.4 }, { f: 588, t: 0.35, d: 0.5 }]); break;
-      case "playerOut": playSound("buzz"); break;
-      case "gameOverWin": playSound("win"); break;
-      case "gameOverLose": playSound("buzz"); break;
-    }
+    if (!soundOnRef.current) return;
+    try {
+      let el = richupEls.current[name];
+      if (!el) {
+        el = new Audio(RICHUP_SOUNDS[name]);
+        el.preload = "auto";
+        richupEls.current[name] = el;
+      }
+      el.volume = volumeRef.current;
+      el.currentTime = 0;
+      void el.play().catch(() => undefined);
+    } catch { /* audio unavailable — stay silent */ }
   }
   /** Speaker button with a volume-slider popup (Richup, V0 0:14/0:29):
       click the speaker to open the popup — slider (0–100%) + mute toggle
@@ -1202,15 +1228,6 @@ export default function Page() {
   }
   /** Stop a sound (the dice rattle when the dice settle — a no-op if the
       clip already finished, since it plays once per roll). */
-  function stopSound(kind: SoundKind) {
-    try {
-      const el = soundEls.current[kind];
-      if (!el) return;
-      el.pause();
-      el.loop = false;
-      el.currentTime = 0;
-    } catch { /* ignore */ }
-  }
   function toggleSound() {
     const next = !soundOnRef.current;
     soundOnRef.current = next;
@@ -1222,6 +1239,7 @@ export default function Page() {
     if (!text) return;
     setChatMessages((m) => [...m.slice(-49), { name: playerName.trim() || "You", text }]);
     setChatInput("");
+    playRichup("chatOut"); // your own message sent
   }
   function copyInviteLink() {
     if (typeof navigator !== "undefined" && navigator.clipboard) navigator.clipboard.writeText(roomUrl).catch(() => undefined);
@@ -2181,6 +2199,7 @@ export default function Page() {
       return g;
     });
     setViewTrade(null);
+    playRichup("tradeCancel"); // "X canceled the trade with Y."
   }
 
   /** Parties that cannot afford a trade's cash side (Richup, V0 5:57):
@@ -2537,7 +2556,7 @@ export default function Page() {
   // Sound: dice rattle (looped) whenever a roll starts (human or bot — both
   // use doRoll/jailRoll); stop it when the dice settle.
   useEffect(() => {
-    if (rolling) playSound("dice");
+    if (rolling) playRichup("dice"); // Richup: the 0.72s dice clip, once per roll (no loop)
     // Do NOT stop here: the rattle must keep running through the token
     // hops after the dice settle — the hopPending effect below stops it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2708,12 +2727,18 @@ export default function Page() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.turn, game?.turnPhase, game?.winner]);
 
-  // Dice rattle runs through the token hops, not just the roll: stop it
-  // only once the dice have settled AND every token finished hopping.
+  // "Ask for more time" prompt: Richup plays moreTime when the prompt
+  // APPEARS — when your clock gets tight (<=30s left, human turn, no
+  // auction running). Rising edge only, so it plays once per tight
+  // spell, not on every 500ms clock tick.
+  const wasTimeTightRef = useRef(false);
   useEffect(() => {
-    if (!rolling && !hopPending) stopSound("dice");
+    const tight = !!game && game.winner === null && game.turn === 0 && !game.players[0]?.isBot && turnLeftMs <= 30000 && game.pending?.type !== "auction";
+    if (tight && !wasTimeTightRef.current) playRichup("moreTime");
+    wasTimeTightRef.current = tight;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rolling, hopPending]);
+  }, [turnLeftMs, game?.turn, game?.pending?.type, game?.winner]);
+
   // R19: no token-landing pip — Richup plays NO sound for landing on a
   // tile in general (the old 624 Hz pip was unpinned video guesswork).
 
@@ -2806,7 +2831,7 @@ export default function Page() {
     let raf = 0;
     const frame = (now: number) => {
       const t = Math.min(1, (now - startMs) / DURATION);
-      const e = 1 - Math.pow(1 - t, 3); // easeOutCubic
+      const e = cubicBezierEasing(0.1, 0, 0, 1)(t); // Richup's glide curve
       for (const m of moves) glidePosRef.current[m.id] = (m.from + m.steps * e) % 40;
       setGlidePos({ ...glidePosRef.current });
       if (t < 1) {
@@ -2846,7 +2871,9 @@ export default function Page() {
       }
       return next;
     });
-    playSound("coin");
+    // Richup has NO generic "money changed" sound: every money move is
+    // covered by its own event sound (rent/tax -> generalPayment below,
+    // buy -> purchase, START -> generalEarn, house -> cityLevelUp, ...).
     const t = setTimeout(() => setDeltas({}), 2000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2875,15 +2902,22 @@ export default function Page() {
     // A buy: a tile goes from unowned to owned. Suppressed on bankruptcy
     // (tiles move to the creditor then — playerOut already marks that).
     const bought = !newBankrupt && snap.owners.some((o, i) => o !== null && prev.owners[i] === null);
+    // A sale: a tile goes from owned to unowned (sold back to the bank).
+    // Also suppressed on bankruptcy (estate returns to the bank then).
+    const sold = !newBankrupt && snap.owners.some((o, i) => o === null && prev.owners[i] !== null);
     // Vacation LANDING (skipTurn newly set) -> suspended; the later
     // skipped turn itself is silent.
     const vacationLand = snap.skipTurn.some((v, i) => v && !prev.skipTurn[i]);
     if (jailEntry || vacationLand) playRichup("suspended");
     if (bought) playRichup("purchase");
+    if (sold) playRichup("sell");
     if (newBankrupt) playRichup("playerOut");
     // Start reward: "landed on Start and received $300" / "passed through
     // Start and received $200" (log lines from movePlayer).
     if (/Start and received|passed through Start/.test(game.log[0] ?? "")) playRichup("generalEarn");
+    // Rent / tax paid out: "X paid $50 to Y." / "X paid a $75 tax."
+    // (log lines from payRent / payTax) -> Richup's generalPayment.
+    if (/paid \$\d+ to|paid a \$\d+ tax/.test(game.log[0] ?? "")) playRichup("generalPayment");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game?.seq]);
 
@@ -3135,7 +3169,7 @@ export default function Page() {
                   )}
                   {tile.kind === "vacation" && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 1, zIndex: 2 }}>
-                      <TileIcon size="5.5cqw"><PalmGlyph size="5.5cqw" /></TileIcon>
+                      <TileIcon size="5.5cqw"><img src="/images/vacation-palm.png" alt="Vacation" style={{ width: "5.5cqw", height: "5.5cqw", objectFit: "contain" }} /></TileIcon>
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#fff" }}>Vacation</div>
                       {game.vacationCashOn && <div style={{ fontSize: "1.32cqw", fontWeight: 700, color: "#4ade80" }}>{`${fmt(game.vacationPot)} on hold`}</div>}
                     </div>
@@ -3148,13 +3182,13 @@ export default function Page() {
                   )}
                   {tile.kind === "treasure" && !isVertical && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 2, zIndex: 2 }}>
-                      <TileIcon glow="rgba(245, 166, 35, 0.4)" size="5.0cqw"><ChestGlyph size="5.0cqw" /></TileIcon>
+                      <TileIcon glow="rgba(245, 166, 35, 0.4)" size="5.0cqw"><img src="/images/treasure-chest.png" alt="Treasure" style={{ width: "5.0cqw", height: "5.0cqw", objectFit: "contain" }} /></TileIcon>
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#f5a623" }}>Treasure</div>
                     </div>
                   )}
                   {tile.kind === "surprise" && !isVertical && (
                     <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", zIndex: 2 }}>
-                      <TileIcon glow="rgba(255, 95, 162, 0.4)" size="5.0cqw"><span style={{ background: "linear-gradient(180deg, #ffb3d1 0%, #ff5fa2 55%, #e83e8c 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", fontWeight: 900, fontSize: "5.0cqw", lineHeight: 1 }}>?</span></TileIcon>
+                      <TileIcon glow="rgba(255, 95, 162, 0.4)" size="5.0cqw"><img src="/images/surprise.png" alt="Surprise" style={{ width: "5.0cqw", height: "5.0cqw", objectFit: "contain" }} /></TileIcon>
                       <div style={{ fontSize: "1.62cqw", fontWeight: 800, color: "#ff5fa2" }}>Surprise</div>
                     </div>
                   )}
@@ -3199,7 +3233,7 @@ export default function Page() {
                           (vertical tiles get their upright icon on the inner
                           side, below). */}
                       {tile.kind === "transport" && !isVertical && <TileIcon glow="rgba(215, 217, 238, 0.35)" size="3.0cqw"><PlaneGlyph size="3.0cqw" /></TileIcon>}
-                      {tile.kind === "utility" && !isVertical && <TileIcon glow="rgba(124, 196, 255, 0.4)" size="3.0cqw"><span style={{ fontSize: "3.0cqw", lineHeight: 1, color: "#7cc4ff" }}>⚡</span></TileIcon>}
+                      {tile.kind === "utility" && !isVertical && <TileIcon glow="rgba(124, 196, 255, 0.4)" size="3.0cqw"><span style={{ fontSize: "3.0cqw", lineHeight: 1, color: "#7cc4ff" }}>{/water|wasa/i.test(tile.name) ? "💧" : /gas/i.test(tile.name) ? "🔥" : "⚡"}</span></TileIcon>}
                       {/* Horizontal tiles only: vertical tiles get a rotated
                           label below — the old vertical-rl columns clipped
                           mid-word on a 54px tile (verified: "Gazip…",
@@ -3258,7 +3292,7 @@ export default function Page() {
                   {isVertical && tile.kind !== "place" && tile.kind !== "go" && tile.kind !== "jail" && tile.kind !== "vacation" && tile.kind !== "gotojail" && (
                     <div style={{ position: "absolute", top: "50%", transform: "translateY(-50%)", zIndex: 2, pointerEvents: "none", ...(side === "left" ? { right: "0.5cqw" } : { left: "0.5cqw" }) }}>
                       {tile.kind === "transport" && <TileIcon glow="rgba(215, 217, 238, 0.35)" size="3.2cqw"><PlaneGlyph size="3.2cqw" /></TileIcon>}
-                      {tile.kind === "utility" && <TileIcon glow="rgba(124, 196, 255, 0.4)" size="3.2cqw"><span style={{ fontSize: "3.2cqw", lineHeight: 1 }}>⚡</span></TileIcon>}
+                      {tile.kind === "utility" && <TileIcon glow="rgba(124, 196, 255, 0.4)" size="3.2cqw"><span style={{ fontSize: "3.2cqw", lineHeight: 1 }}>{/water|wasa/i.test(tile.name) ? "💧" : /gas/i.test(tile.name) ? "🔥" : "⚡"}</span></TileIcon>}
                       {tile.kind === "tax" && tile.name === "Income Tax" && (
                         <span style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}>
                           <TileIcon glow="rgba(198, 207, 230, 0.3)" size="3.2cqw"><TaxGlyph size="3.2cqw" /></TileIcon>
@@ -3266,8 +3300,8 @@ export default function Page() {
                         </span>
                       )}
                       {tile.kind === "tax" && tile.name !== "Income Tax" && <TileIcon glow="rgba(198, 207, 230, 0.35)" size="3.2cqw"><span style={{ color: "#c6cfe6", fontWeight: 900, fontSize: "3.2cqw", lineHeight: 1 }}>$</span></TileIcon>}
-                      {tile.kind === "treasure" && <TileIcon glow="rgba(245, 166, 35, 0.4)" size="3.2cqw"><ChestGlyph size="3.2cqw" /></TileIcon>}
-                      {tile.kind === "surprise" && <TileIcon glow="rgba(255, 95, 162, 0.4)" size="3.2cqw"><span style={{ background: "linear-gradient(180deg, #ffb3d1 0%, #ff5fa2 55%, #e83e8c 100%)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent", fontWeight: 900, fontSize: "3.2cqw", lineHeight: 1 }}>?</span></TileIcon>}
+                      {tile.kind === "treasure" && <TileIcon glow="rgba(245, 166, 35, 0.4)" size="3.2cqw"><img src="/images/treasure-chest.png" alt="Treasure" style={{ width: "3.2cqw", height: "3.2cqw", objectFit: "contain" }} /></TileIcon>}
+                      {tile.kind === "surprise" && <TileIcon glow="rgba(255, 95, 162, 0.4)" size="3.2cqw"><img src="/images/surprise.png" alt="Surprise" style={{ width: "3.2cqw", height: "3.2cqw", objectFit: "contain" }} /></TileIcon>}
                     </div>
                   )}
                   {pillValue !== null && side !== "corner" && !isVertical && (
@@ -3348,7 +3382,9 @@ export default function Page() {
                       zIndex: 6, display: "inline-flex", pointerEvents: "none",
                     }}
                   >
-                    <FaceToken color={p.color} size={32} name={p.name} />
+                    <span className="token-appear" style={{ display: "inline-flex" }}>
+                      <FaceToken color={p.color} size={32} name={p.name} />
+                    </span>
                   </span>,
                 );
               });
@@ -3385,25 +3421,9 @@ export default function Page() {
   if (screen === "landing") {
     return (
       <div style={{ minHeight: "100vh", background: "linear-gradient(to right bottom, #130f1d, #1a0f1d)", display: "flex", flexDirection: "column", alignItems: "center", padding: "0 16px 48px", position: "relative", overflow: "hidden" }}>
-        {/* Faint scattered money icons on the landing background (Richup). */}
-        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
-          {[
-            { icon: "🏠", left: "6%", top: "12%", size: 34, rot: -12 },
-            { icon: "💰", left: "88%", top: "10%", size: 30, rot: 10 },
-            { icon: "✈️", left: "12%", top: "38%", size: 30, rot: -8 },
-            { icon: "🃏", left: "84%", top: "36%", size: 32, rot: 14 },
-            { icon: "🏦", left: "4%", top: "62%", size: 34, rot: 8 },
-            { icon: "💳", left: "90%", top: "60%", size: 30, rot: -10 },
-            { icon: "💡", left: "16%", top: "80%", size: 28, rot: 12 },
-            { icon: "⚡", left: "82%", top: "82%", size: 30, rot: -6 },
-            { icon: "❓", left: "30%", top: "8%", size: 28, rot: 6 },
-            { icon: "👛", left: "68%", top: "6%", size: 30, rot: -14 },
-            { icon: "🎲", left: "24%", top: "55%", size: 26, rot: 10 },
-            { icon: "🏨", left: "74%", top: "48%", size: 30, rot: -8 },
-          ].map((d, i) => (
-            <span key={i} style={{ position: "absolute", left: d.left, top: d.top, fontSize: d.size, opacity: 0.07, transform: `rotate(${d.rot}deg)`, color: "#9a9ab8" }}>{d.icon}</span>
-          ))}
-        </div>
+        {/* Richup's landing band (resources/images/k1RrqHpC.png) is now
+            the hero's ::before background — see .landing-hero in
+            globals.css. It replaces this scattered-emoji background. */}
         <div style={{ width: "100%", maxWidth: 1100, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "18px 0" }}>
           {speakerButton(34)}
           <div style={{ display: "flex", gap: 10 }}>
@@ -3412,8 +3432,8 @@ export default function Page() {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 18, textAlign: "center" }}>
-          <div style={{ position: "relative", display: "flex", alignItems: "flex-end", justifyContent: "center", marginTop: 6, marginBottom: 4 }}>
+        <div className="landing-hero" style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 18, textAlign: "center" }}>
+          <div className="hero-dice-bob" style={{ position: "relative", display: "flex", alignItems: "flex-end", justifyContent: "center", marginTop: 6, marginBottom: 4 }}>
             <div style={{ transform: "rotate(-8deg)", marginRight: -14, marginBottom: 10 }}><Die value={6} rolling={false} variant={1} size={64} /></div>
             <div style={{ transform: "rotate(2deg)", marginRight: -14, zIndex: 1 }}><Die value={3} rolling={false} variant={2} size={64} /></div>
             <div style={{ transform: "rotate(8deg)", marginBottom: 8 }}><Die value={4} rolling={false} variant={1} size={64} /></div>
@@ -3453,42 +3473,6 @@ export default function Page() {
           )}
         </div>
 
-        <div aria-hidden style={{ width: "100%", maxWidth: 1100, marginTop: 28, opacity: 0.5, pointerEvents: "none" }}>
-          <svg viewBox="0 0 1100 70" width="100%" height="70" preserveAspectRatio="none" style={{ display: "block" }}>
-            <g fill="#1a1430">
-              <rect x="0" y="40" width="70" height="30" />
-              <rect x="80" y="25" width="55" height="45" />
-              <rect x="145" y="45" width="80" height="25" />
-              <rect x="235" y="15" width="50" height="55" />
-              <rect x="295" y="35" width="65" height="35" />
-              <rect x="370" y="48" width="90" height="22" />
-              <rect x="470" y="20" width="60" height="50" />
-              <rect x="540" y="42" width="75" height="28" />
-              <rect x="625" y="10" width="45" height="60" />
-              <rect x="680" y="38" width="85" height="32" />
-              <rect x="775" y="28" width="55" height="42" />
-              <rect x="840" y="45" width="70" height="25" />
-              <rect x="920" y="18" width="60" height="52" />
-              <rect x="990" y="40" width="110" height="30" />
-              <path d="M 430 70 L 430 45 A 20 20 0 0 1 470 45 L 470 70 Z" />
-              <rect x="447" y="14" width="6" height="18" />
-              <rect x="766" y="20" width="8" height="50" />
-              <path d="M 762 20 A 8 8 0 0 1 778 20 Z" />
-            </g>
-            <g fill="#f5b942" opacity="0.5">
-              <rect x="90" y="32" width="5" height="6" />
-              <rect x="105" y="45" width="5" height="6" />
-              <rect x="250" y="24" width="5" height="6" />
-              <rect x="310" y="42" width="5" height="6" />
-              <rect x="485" y="30" width="5" height="6" />
-              <rect x="640" y="20" width="5" height="6" />
-              <rect x="700" y="46" width="5" height="6" />
-              <rect x="790" y="36" width="5" height="6" />
-              <rect x="935" y="28" width="5" height="6" />
-              <rect x="1010" y="48" width="5" height="6" />
-            </g>
-          </svg>
-        </div>
 
         <div style={{ marginTop: 40, width: 680, maxWidth: "94vw", background: "#23234d", border: "1px solid #2c2c5e", borderRadius: 12, padding: 20 }}>
           <h3 style={{ margin: "0 0 6px", color: "#fff", fontSize: 17, textAlign: "center" }}>How to play</h3>
@@ -4068,15 +4052,15 @@ export default function Page() {
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6, width: "100%", maxWidth: 380, flexShrink: 0 }}>
                   {game.auctionOn ? (
                     <>
-                      <button onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>
+                      <button className="action-btn" onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>
                         🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
                       </button>
-                      <button onClick={() => startAuction(pending.tile)} title="Send this property to auction" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>Auction</button>
+                      <button className="action-btn" onClick={() => startAuction(pending.tile)} title="Send this property to auction" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>Auction</button>
                     </>
                   ) : (
                     <>
-                      <button onClick={declineBuy} title="The property stays unowned" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#55556e", color: "#fff" }}>End turn</button>
-                      <button onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>
+                      <button className="action-btn" onClick={declineBuy} title="The property stays unowned" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "#55556e", color: "#fff" }}>End turn</button>
+                      <button className="action-btn" onClick={() => { playSound("click"); buyCurrent(); }} disabled={current.money < (game.board[pending.tile].price ?? 0)} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", fontSize: 15, fontWeight: 800, borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff" }}>
                         🛒 Buy for {fmt(game.board[pending.tile].price ?? 0)}
                       </button>
                     </>
@@ -4103,7 +4087,7 @@ export default function Page() {
                       {debtTooltip}
                     </div>
                   )}
-                  <button onClick={doRoll} disabled={rolling || current.money < 0} style={{ minWidth: 150, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : game.doubles > 0 ? "linear-gradient(to top left, #2196f3, #2161f3)" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>
+                  <button className="action-btn" onClick={doRoll} disabled={rolling || current.money < 0} style={{ minWidth: 150, display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : game.doubles > 0 ? "linear-gradient(to top left, #2196f3, #2161f3)" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>
                     <MiniDie /> {game.doubles > 0 ? "Roll again" : "Roll the dice"}
                   </button>
                 </div>
@@ -4118,15 +4102,15 @@ export default function Page() {
                       {debtTooltip}
                     </div>
                   )}
-                  <button onClick={() => { playSound("click"); tryEndTurn(); }} disabled={current.money < 0} style={{ minWidth: 150, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>✓ End turn</button>
+                  <button className="action-btn" onClick={() => { playSound("click"); tryEndTurn(); }} disabled={current.money < 0} style={{ minWidth: 150, padding: "12px 20px", fontSize: 16, fontWeight: 800, borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}>✓ End turn</button>
                 </div>
               )}
               {game.winner === null && current && !current.isBot && game.turnPhase === "jailAction" && current.inJail && (
                 <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 6, width: "100%", maxWidth: 380, flexShrink: 0 }}>
                   {/* Rebuild 19: a prisoner in debt cannot roll (Richup gates the jail roll on money < 0). */}
-                  <button onClick={jailRoll} disabled={rolling || current.money < 0} title={current.money < 0 ? debtTooltip : undefined} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", fontWeight: 800, fontSize: 15, opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}><MiniDie /> Roll the dice</button>
-                  <button onClick={payJailFine} disabled={jailFineDisabled} title={jailFineDisabled ? `You're ${fmt(JAIL_FINE - current.money)} short of the ${fmt(JAIL_FINE)} bail.` : `Pay ${fmt(JAIL_FINE)} to get out of prison`} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: jailFineDisabled ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", fontWeight: 800, fontSize: 15, opacity: jailFineDisabled ? 0.6 : 1, cursor: jailFineDisabled ? "not-allowed" : "pointer" }}>🔓 get free for {fmt(JAIL_FINE)}</button>
-                  {current.jailCards > 0 && <button onClick={useJailCard} className="btn-pardon" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "12px 10px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 13 }}>Use Pardon card ({current.jailCards})</button>}
+                  <button className="action-btn" onClick={jailRoll} disabled={rolling || current.money < 0} title={current.money < 0 ? debtTooltip : undefined} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: current.money < 0 ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", fontWeight: 800, fontSize: 15, opacity: current.money < 0 ? 0.6 : 1, cursor: current.money < 0 ? "not-allowed" : "pointer" }}><MiniDie /> Roll the dice</button>
+                  <button className="action-btn" onClick={payJailFine} disabled={jailFineDisabled} title={jailFineDisabled ? `You're ${fmt(JAIL_FINE - current.money)} short of the ${fmt(JAIL_FINE)} bail.` : `Pay ${fmt(JAIL_FINE)} to get out of prison`} style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", display: "flex", alignItems: "center", justifyContent: "center", gap: 8, padding: "12px 10px", borderRadius: 8, border: "none", background: jailFineDisabled ? "#55556e" : "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", fontWeight: 800, fontSize: 15, opacity: jailFineDisabled ? 0.6 : 1, cursor: jailFineDisabled ? "not-allowed" : "pointer" }}>🔓 get free for {fmt(JAIL_FINE)}</button>
+                  {current.jailCards > 0 && <button onClick={useJailCard} className="btn-pardon action-btn" style={{ flex: 1, minWidth: 0, whiteSpace: "nowrap", padding: "12px 10px", borderRadius: 8, border: "none", fontWeight: 700, fontSize: 13 }}>Use Pardon card ({current.jailCards})</button>}
                 </div>
               )}
               {game.winner === null && current && (
@@ -4163,13 +4147,13 @@ export default function Page() {
                 ) : selTile.kind !== "place" ? (
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "center", fontSize: "2em", paddingTop: "0.5em", color: "#c6cfe6" }}>
                     {selTile.kind === "transport" && <PlaneGlyph size="2em" />}
-                    {selTile.kind === "utility" && <span style={{ lineHeight: 1 }}>⚡</span>}
+                    {selTile.kind === "utility" && <span style={{ lineHeight: 1 }}>{/water|wasa/i.test(selTile.name) ? "💧" : /gas/i.test(selTile.name) ? "🔥" : "⚡"}</span>}
                     {selTile.kind === "tax" && <TaxGlyph size="2em" />}
-                    {selTile.kind === "treasure" && <ChestGlyph size="2em" />}
-                    {selTile.kind === "surprise" && <span style={{ fontWeight: 900, lineHeight: 1 }}>?</span>}
+                    {selTile.kind === "treasure" && <img src="/images/treasure-chest.png" alt="Treasure" style={{ width: "2em", height: "2em", objectFit: "contain" }} />}
+                    {selTile.kind === "surprise" && <img src="/images/surprise.png" alt="Surprise" style={{ width: "2em", height: "2em", objectFit: "contain" }} />}
                     {selTile.kind === "go" && <FastForwardGlyph size="2em" />}
                     {selTile.kind === "jail" && <JailBars size="2em" />}
-                    {selTile.kind === "vacation" && <PalmGlyph size="2em" />}
+                    {selTile.kind === "vacation" && <img src="/images/vacation-palm.png" alt="Vacation" style={{ width: "2em", height: "2em", objectFit: "contain" }} />}
                     {selTile.kind === "gotojail" && <SkullGlyph size="2em" />}
                   </div>
                 ) : null}
@@ -4424,7 +4408,7 @@ export default function Page() {
       {/* Toast — Richup's has an × close button (V0 5:57, clearly visible
           at 358s) and stays ~4s. */}
       {toast && (
-        <div key={toast.id} className="toast-in" style={{ position: "fixed", right: 16, bottom: 16, zIndex: 80, background: "#3a3a5e", color: "#fff", fontSize: 13, padding: "10px 12px", borderRadius: 9, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 4px 18px rgba(0,0,0,0.5)", maxWidth: 320 }}>
+        <div key={toast.id} className="toast-in" onClick={() => { if (toastTimer.current) clearTimeout(toastTimer.current); setToast(null); }} style={{ position: "fixed", right: 16, bottom: 16, zIndex: 80, background: "#3a3a5e", color: "#fff", fontSize: 13, padding: "10px 12px", borderRadius: 9, display: "flex", alignItems: "center", gap: 10, boxShadow: "0 4px 18px rgba(0,0,0,0.5)", maxWidth: 320, cursor: "pointer" }}>
           <span>{toast.text}</span>
           <button onClick={() => { if (toastTimer.current) clearTimeout(toastTimer.current); setToast(null); }} aria-label="Close notification" style={{ background: "none", border: "none", color: "#c6cfe6", fontSize: 13, fontWeight: 700, cursor: "pointer", padding: 0, flexShrink: 0 }}>✕</button>
         </div>
@@ -4523,7 +4507,7 @@ export default function Page() {
             </p>
           )}
           {tradeValidationLines(moneyShort)}
-          <div style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
+          <div className="trade-buttons-row" style={{ display: "flex", gap: 8, marginTop: 16, justifyContent: "center" }}>
             <button onClick={() => { playSound("click"); acceptTradeOffer(); }} disabled={cannotMake} style={{ ...btnPurple, flex: 1, opacity: cannotMake ? 0.45 : 1 }}>Confirm</button>
             <button
               onClick={() => {
@@ -4667,21 +4651,23 @@ export default function Page() {
               right panel holds Game statistics. */}
           <div className="game-over-overlay" style={{ position: "fixed", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", zIndex: 60, padding: 16, overflowY: "auto", gap: 40, flexWrap: "wrap" }}>
             <button onClick={() => setGameOverHidden(true)} style={{ position: "absolute", top: 16, right: 16, padding: "8px 12px", borderRadius: 8, border: "none", background: "linear-gradient(to top left, #6647e0, #8c47e0)", color: "#fff", fontWeight: 700, fontSize: 12, zIndex: 61 }}>Back to board</button>
-            <div className="gameover-pop" style={{ textAlign: "center", width: 560, maxWidth: "94vw" }}>
-              {/* Richup winner stagger (1s each): icon delay .2s, title no
-                  delay, label delay .5s, name delay 1s (replaces the old
-                  uniform 1.4s .winner-reveal stagger). */}
-              <div style={{ display: "flex", gap: 10, justifyContent: "center", marginBottom: 6, animation: "winnerFadeIn 1s ease-out 0.2s both" }}>
+            <div style={{ textAlign: "center", width: 560, maxWidth: "94vw" }}>
+              {/* Richup winner stagger (RlM45nZv, 1s cubic-bezier(.16,1,.3,1)
+                  each): first children slide down from translateY(-2rem)
+                  (icon delay .2s, title no delay), later children slide up
+                  from translateY(2rem) (label delay .5s, name + amount
+                  delay 1s). No wrapper pop — Richup's overlay has none. */}
+              <div style={{ display: "flex", gap: 10, justifyContent: "center", marginBottom: 6, animation: "winnerFadeDown 1s cubic-bezier(.16,1,.3,1) 0.2s both" }}>
                 <MiniDie />
                 <MiniDie />
               </div>
-              <h2 className="game-over-title" style={{ margin: "4px 0 2px", color: "#fff", fontWeight: 900, animation: "winnerFadeIn 1s ease-out 0s both" }}>Game over!</h2>
-              <div style={{ color: "#9a9ab8", fontSize: 18, animation: "winnerFadeIn 1s ease-out 0.5s both" }}>and the winner is...</div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 12, animation: "winnerFadeIn 1s ease-out 1s both" }}>
+              <h2 className="game-over-title" style={{ margin: "4px 0 2px", color: "#fff", fontWeight: 900, animation: "winnerFadeDown 1s cubic-bezier(.16,1,.3,1) 0s both" }}>Game over!</h2>
+              <div style={{ color: "#9a9ab8", fontSize: 18, animation: "winnerFadeUp 1s cubic-bezier(.16,1,.3,1) 0.5s both" }}>and the winner is...</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10, marginTop: 12, animation: "winnerFadeUp 1s cubic-bezier(.16,1,.3,1) 1s both" }}>
                 <FaceToken color={game.players[game.winner].color} size={44} name={game.players[game.winner].name} />
                 <span style={{ fontSize: 30, fontWeight: 800, color: "#fff" }}>{game.players[game.winner].name}</span>
               </div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: "#22C55E", marginTop: 6, animation: "winnerFadeIn 1s ease-out 1s both" }}>{fmt(game.players[game.winner].money)}</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: "#22C55E", marginTop: 6, animation: "winnerFadeUp 1s cubic-bezier(.16,1,.3,1) 1s both" }}>{fmt(game.players[game.winner].money)}</div>
               {/* Winner's properties — listed explicitly so the end state is
                   unambiguous: ONLY tiles the winner actually owns appear
                   here. Bankrupt players' properties return to the bank
@@ -4826,11 +4812,13 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
   useEffect(() => { setLeft(AUCTION_COUNTDOWN); }, [lastHistory, auction.current]);
   // Pass 3 round-2 F1 (V4 t≈236–243s): Richup shows a transient green
   // "+$raise" beside "Current bid" on every new bid (e.g. "+$100" when the
-  // bid jumps $132 → $232), fading within ~1s. raise = latest bid − the
-  // bid before it (0 before the first bid). Evidence is 2022-only — no
-  // 2026 auction modal exists in any video to confirm it survived.
+  // bid jumps $132 → $232), floating up ∓1.5em and fading over 2s
+  // (Richup's delta pair — see .raise-bubble in globals.css; the old
+  // 700ms fade / 1000ms clear were our own timings, now corrected to
+  // the exact 2s). raise = latest bid − the bid before it (0 before
+  // the first bid). Evidence is 2022-only — no 2026 auction modal
+  // exists in any video to confirm it survived.
   const [raise, setRaise] = useState<{ amount: number; key: number } | null>(null);
-  const [raiseVisible, setRaiseVisible] = useState(false);
   useEffect(() => {
     if (lastHistory === 0) return;
     const h = auction.history;
@@ -4839,10 +4827,11 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
     const r = latest - prevAmt;
     if (r <= 0) return;
     setRaise({ amount: r, key: lastHistory });
-    setRaiseVisible(true);
-    const fade = setTimeout(() => setRaiseVisible(false), 700);
-    const clear = setTimeout(() => setRaise(null), 1000);
-    return () => { clearTimeout(fade); clearTimeout(clear); };
+    // Richup: the +$ bubble floats up and fades over 2s (see
+    // .raise-bubble in globals.css) — clear the element when the
+    // animation ends.
+    const clear = setTimeout(() => setRaise(null), 2000);
+    return () => { clearTimeout(clear); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastHistory]);
   // ROOT CAUSE of the frozen "Sold in N… 🔨" countdown (verified: it ticked
@@ -4875,7 +4864,7 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
         {/* Pass 3 round-2 F1: transient green "+$raise" (V4 t≈236–243s),
             fades out within ~1s of the bid. */}
         {raise && (
-          <span key={raise.key} style={{ color: "#22C55E", fontWeight: 800, marginLeft: 8, opacity: raiseVisible ? 1 : 0, transition: "opacity 0.3s ease-out" }}>+{fmt(raise.amount)}</span>
+          <span key={raise.key} className="raise-bubble">+{fmt(raise.amount)}</span>
         )}
       </p>
       <p style={{ textAlign: "center", color: "#9a9ab8", fontSize: 13, marginTop: 2 }}>
@@ -4884,14 +4873,17 @@ function AuctionModal({ game, auction, isMyTurn, onBid, onTimeout, onClose }: {
       <p style={{ textAlign: "center", fontSize: 14, fontWeight: 800, color: "#7dff9a", marginTop: 8 }}>
         {auction.history.length === 0 ? `Ends in ${left}…` : `Sold in ${left}…`}
       </p>
-      {/* Leader-colour bar (Rebuild 20): FILLS left-to-right in the
-          current leader's player colour over the 10s countdown — width
-          is the elapsed fraction (AUCTION_COUNTDOWN - left) /
-          AUCTION_COUNTDOWN. Corrects the Pass 3 "fixed ~15%" reading
-          (see the AuctionModal doc comment above). Colour is still the
-          leader's (white while nobody has bid) on the dark track
-          (37,31,59). */}
-      <div style={{ height: 8, borderRadius: 999, background: "#251f3b", overflow: "hidden", margin: "6px 0 12px" }}>
+      {/* Leader-colour bar (Rebuild 20 + exact-files pass): FILLS
+          left-to-right in the current leader's player colour over the
+          10s countdown — width is the elapsed fraction
+          (AUCTION_COUNTDOWN - left) / AUCTION_COUNTDOWN. The fill
+          mechanism stays width-% (verified live in Rebuild 20); the
+          track metrics are Richup's exact expansionBar values: bg
+          #ffffff1a, radius 1em, height 1em, min-width 15em. Richup's
+          own fill slides translate(-100%) -> translate(0) over the
+          remaining time — same visible result, kept as-is to avoid
+          re-triggering the animation on every 500ms clock tick. */}
+      <div className="auction-bar-track" style={{ position: "relative", overflow: "hidden", margin: "6px 0 12px" }}>
         <div style={{ height: "100%", width: `${((AUCTION_COUNTDOWN - left) / AUCTION_COUNTDOWN) * 100}%`, background: auction.bidder !== null ? game.players[auction.bidder].color : "#fdfaff", borderRadius: 999 }} />
       </div>
       {auction.history.length > 0 && (
@@ -5173,28 +5165,6 @@ function JailBars({ size }: { size: number | string }) {
   );
 }
 
-/** Richup's Vacation palm: green fronds (gradient), a brown trunk and a tan
-    sand mound at the base — never yellow. */
-function PalmGlyph({ size }: { size: number | string }) {
-  return (
-    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" aria-label="vacation">
-      <defs>
-        <linearGradient id="palmLeafGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#4ade80" />
-          <stop offset="100%" stopColor="#16a34a" />
-        </linearGradient>
-        <linearGradient id="palmSandGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f0d09a" />
-          <stop offset="100%" stopColor="#d9b380" />
-        </linearGradient>
-      </defs>
-      <path d="M12 10C9 7 5 6.5 2 8c2.5 1 5 3 6.5 5 .5-1.2 1.5-2.4 3.5-3zm0 0c3-3 7-3.5 10-2-2.5 1-5 3-6.5 5-.5-1.2-1.5-2.4-3.5-3zm0 0c-.5-3.5 1-7 4-9-.5 2.5-1.5 5-3 7-.5-.5-1-1-1 2z" fill="url(#palmLeafGrad)" opacity="0.95" />
-      <path d="M11.4 21c.2-4.5.8-8.2 1.9-10.6.2-.4.8-.5 1.1-.1.2.3.1.6-.1.9-1 2.2-1.6 5.6-1.9 9.8H11.4z" fill="#8b5a2b" />
-      <path d="M3 22c1.5-3 4.5-4.5 9-4.5S19.5 19 21 22z" fill="url(#palmSandGrad)" />
-    </svg>
-  );
-}
-
 function SkullGlyph({ size }: { size: number | string }) {
   return (
     <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" aria-label="go to prison">
@@ -5205,21 +5175,6 @@ function SkullGlyph({ size }: { size: number | string }) {
         </linearGradient>
       </defs>
       <path d="M12 2a8 8 0 00-8 8c0 2.9 1.6 5.4 4 6.8V20a2 2 0 002 2h4a2 2 0 002-2v-3.2c2.4-1.4 4-3.9 4-6.8a8 8 0 00-8-8zM8.5 12a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zm7 0a1.8 1.8 0 110-3.6 1.8 1.8 0 010 3.6zM11 15h2l-.7 2.5h-.6L11 15z" fill="url(#skullGrad)" />
-    </svg>
-  );
-}
-
-function ChestGlyph({ size }: { size: number | string }) {
-  return (
-    <svg style={{ width: size, height: size, display: "block" }} viewBox="0 0 24 24" aria-label="treasure">
-      <defs>
-        <linearGradient id="chestGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffd34d" />
-          <stop offset="55%" stopColor="#f5a623" />
-          <stop offset="100%" stopColor="#e8890c" />
-        </linearGradient>
-      </defs>
-      <path d="M4 9a8 8 0 018-8 8 8 0 018 8v1H4V9zm-1 3h18v8a1 1 0 01-1 1H4a1 1 0 01-1-1v-8zm9-1a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" fill="url(#chestGrad)" />
     </svg>
   );
 }
